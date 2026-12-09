@@ -50,6 +50,7 @@ Contributions, bug fixes, and suggestions are welcome.
 
 
 
+docs/pair-extraordinaire
 ## API Configuration
 
 VOXORA uses the Gemini API for AI-powered voice interactions.
@@ -70,3 +71,8 @@ Contributions to VOXORA are welcome. Please open a pull request with a clear des
 2. Keep changes focused and include relevant tests.
 3. Open a pull request describing the implementation and validation performed.
 4. Clearly document any limitations or features that require external credentials.
+
+## Development Contributions
+
+Contributions to VOXORA are welcome. Please open a pull request with a clear description of the changes and relevant testing details.
+main
