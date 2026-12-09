@@ -47,3 +47,9 @@ See `TEST_REPORT.txt` (output of `pytest` in this build environment). Frontend, 
 This project is actively maintained and improved through regular development.
 
 Contributions, bug fixes, and suggestions are welcome.
+
+
+
+## Development Contributions
+
+Contributions to VOXORA are welcome. Please open a pull request with a clear description of the changes and relevant testing details.
