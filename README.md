@@ -40,3 +40,10 @@ See `TEST_REPORT.txt` (output of `pytest` in this build environment). Frontend, 
 - Default JWT secret must be overridden; no refresh tokens; no email verification.
 - Agent date/time parsing is simple (ISO dates, "today/tomorrow", HH:MM / 3pm).
 "# VOXORA" 
+
+
+## Development
+
+This project is actively maintained and improved through regular development.
+
+Contributions, bug fixes, and suggestions are welcome.
