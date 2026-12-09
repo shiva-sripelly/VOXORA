@@ -58,3 +58,7 @@ Configure your Gemini API key in the backend environment file:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
+
+## Development Contributions
+
+Contributions to VOXORA are welcome. Please open a pull request with a clear description of the changes and relevant testing details.
