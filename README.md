@@ -47,3 +47,14 @@ See `TEST_REPORT.txt` (output of `pytest` in this build environment). Frontend, 
 This project is actively maintained and improved through regular development.
 
 Contributions, bug fixes, and suggestions are welcome.
+
+
+
+## API Configuration
+
+VOXORA uses the Gemini API for AI-powered voice interactions.
+
+Configure your Gemini API key in the backend environment file:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key
