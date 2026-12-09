@@ -50,6 +50,29 @@ Contributions, bug fixes, and suggestions are welcome.
 
 
 
+docs/pair-extraordinaire
+## API Configuration
+
+VOXORA uses the Gemini API for AI-powered voice interactions.
+
+Configure your Gemini API key in the backend environment file:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key
+
 ## Development Contributions
 
 Contributions to VOXORA are welcome. Please open a pull request with a clear description of the changes and relevant testing details.
+
+
+## Contribution Workflow
+
+1. Fork the repository or create a feature branch.
+2. Keep changes focused and include relevant tests.
+3. Open a pull request describing the implementation and validation performed.
+4. Clearly document any limitations or features that require external credentials.
+
+## Development Contributions
+
+Contributions to VOXORA are welcome. Please open a pull request with a clear description of the changes and relevant testing details.
+main
