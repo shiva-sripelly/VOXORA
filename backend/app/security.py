@@ -26,9 +26,9 @@ def verify_password(pw: str, stored: str) -> bool:
 DUMMY_PASSWORD_HASH = hash_password("voxora-constant-time-dummy-password")
 
 
-def make_token(user_id: int, token_version: int) -> str:
+def make_token(user_id: int, token_version: int, session_id: str | None = None) -> str:
     now = datetime.now(timezone.utc)
-    exp = now + timedelta(minutes=settings.jwt_expire_minutes)
+    exp = now + timedelta(minutes=settings.session_access_minutes if session_id else settings.jwt_expire_minutes)
     payload = {
         "sub": str(user_id),
         "tv": token_version,
@@ -38,6 +38,8 @@ def make_token(user_id: int, token_version: int) -> str:
         "aud": settings.jwt_audience,
         "jti": uuid.uuid4().hex,
     }
+    if session_id:
+        payload["sid"] = session_id
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 

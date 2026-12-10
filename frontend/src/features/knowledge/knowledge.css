@@ -1,0 +1,63 @@
+.upload-drop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  padding: 1.35rem 0.75rem;
+  text-align: center;
+  border: 1px dashed var(--control-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.upload-drop:hover,
+.upload-drop--active {
+  background: var(--surface-muted);
+  border-color: var(--primary);
+}
+.upload-drop:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.upload-drop svg {
+  color: var(--primary);
+}
+.upload-drop strong {
+  font-size: 0.875rem;
+}
+.upload-drop span {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.upload-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.knowledge-search {
+  align-items: flex-end;
+  margin-bottom: 0.8rem;
+}
+.knowledge-search .portal-field {
+  flex: 1 1 15rem;
+}
+.knowledge-hits {
+  display: grid;
+  gap: 0.6rem;
+}
+.knowledge-hits li {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.knowledge-hits p {
+  white-space: pre-wrap;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-top: 0.3rem;
+}
+.knowledge-delete {
+  margin-top: 1rem;
+  overflow-wrap: anywhere;
+}

@@ -1,18 +1,41 @@
 # Python
 venv/
+.venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 
-# Environment variables
+# Testing / caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# SQLite databases & WAL artifacts
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Environment variables & secrets
 .env
 .env.*
-
-# Allow example environment file
 !.env.example
 
 # IDE
 .vscode/
 .idea/
 
-# Generated files
+# Logs & temporary files
 *.log
+*.tmp
+*.bak
+tmp/
+
+*.db
+*.sqlite
+*.sqlite3
+.env
+venv/
+node_modules/
+__pycache__/
