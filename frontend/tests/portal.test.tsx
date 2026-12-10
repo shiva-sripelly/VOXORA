@@ -126,11 +126,13 @@ describe("business portal", () => {
     await user.click(
       screen.getByRole("button", { name: "Send verification code" }),
     );
+    await user.click(await screen.findByRole("button", { name: "Done" }));
     const first = await screen.findByRole("textbox", { name: "Digit 1 of 6" });
     await user.click(first);
     await user.paste("123456");
     await user.click(screen.getByRole("button", { name: "Verify phone" }));
     expect(await screen.findByText("Business phone verified.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Done" }));
     expect(activationRequests).toBe(0);
     await user.click(activate);
     expect(await screen.findByText("Receptionist activated.")).toBeVisible();

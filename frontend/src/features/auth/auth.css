@@ -154,3 +154,6 @@
     grid-template-columns: 1fr;
   }
 }
+.auth-back {
+  margin-bottom: 1rem;
+}

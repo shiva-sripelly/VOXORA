@@ -79,96 +79,151 @@ test("auth pages fit the viewport and show validation (no API fixtures)", async 
   expect(errors).toEqual([]);
 });
 
-test("test-only auth responses exercise protected access and sign out everywhere", async ({
-  page,
-}, testInfo) => {
-  const role = testInfo.project.name === "desktop" ? "owner" : "admin";
-  const home = role === "owner" ? /\/app$/ : /\/admin$/;
-  const email = `${role}@example.test`;
-  const token = `test.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 180 })).toString("base64url")}.signature`;
-  let revoked = false;
-  await page.route("**/api/**", async (route) => {
-    const request = route.request();
-    switch (new URL(request.url()).pathname) {
-      case "/api/business":
-        return route.fulfill({
-          json: {
-            id: 31,
-            name: "Browser test business",
-            timezone: "UTC",
-            receptionist_active: false,
-          },
-        });
-      case "/api/business/readiness":
-        return route.fulfill({
-          json: { ready: false, missing: ["business phone"] },
-        });
-      case "/api/analytics/summary":
-        return route.fulfill({
-          json: {
-            total_calls: 0,
-            appointments_booked: 0,
-            escalations: 0,
-            unanswered_questions: 0,
-            leads: 0,
-          },
-        });
-      case "/api/admin/businesses":
-      case "/api/admin/audit":
-      case "/api/appointments":
-        return route.fulfill({ json: [] });
-      case "/api/auth/login":
-        expect(request.method()).toBe("POST");
-        expect(request.postDataJSON()).toEqual({
-          email,
-          password: "browser-test-password",
-        });
-        return route.fulfill({ json: { token } });
-      case "/api/auth/me":
-        expect(request.headers().authorization).toBe(`Bearer ${token}`);
-        return route.fulfill({
-          json: {
-            id: 25,
+for (const role of ["owner", "admin"] as const)
+  test(`${role} authentication and sign out everywhere`, async ({
+    page,
+  }, testInfo) => {
+    const home = role === "owner" ? /\/app$/ : /\/admin$/;
+    const loginPath = role === "admin" ? "/admin/login" : "/login";
+    const email = `${role}@example.test`;
+    const token = `test.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 180 })).toString("base64url")}.signature`;
+    let revoked = false;
+    await page.route("**/api/**", async (route) => {
+      const request = route.request();
+      switch (new URL(request.url()).pathname) {
+        case "/api/business":
+          return route.fulfill({
+            json: {
+              id: 31,
+              name: "Browser test business",
+              timezone: "UTC",
+              receptionist_active: false,
+            },
+          });
+        case "/api/business/readiness":
+          return route.fulfill({
+            json: { ready: false, missing: ["business phone"] },
+          });
+        case "/api/analytics/summary":
+          return route.fulfill({
+            json: {
+              total_calls: 0,
+              appointments_booked: 0,
+              escalations: 0,
+              unanswered_questions: 0,
+              leads: 0,
+            },
+          });
+        case "/api/admin/businesses":
+        case "/api/admin/audit":
+        case "/api/appointments":
+          return route.fulfill({ json: [] });
+        case "/api/auth/login":
+        case "/api/auth/admin/login":
+          expect(new URL(request.url()).pathname).toBe("/api/auth" + loginPath);
+          expect(request.method()).toBe("POST");
+          if (
+            role === "admin" &&
+            request.postDataJSON().email === "owner@example.test"
+          ) {
+            return route.fulfill({
+              status: 401,
+              json: { detail: "Invalid credentials" },
+            });
+          }
+          expect(request.postDataJSON()).toEqual({
             email,
-            role,
-            business_id: role === "owner" ? 31 : null,
-          },
-        });
-      case "/api/auth/logout-all":
-        expect(request.method()).toBe("POST");
-        expect(request.headers().authorization).toBe(`Bearer ${token}`);
-        revoked = true;
-        return route.fulfill({ json: { ok: true } });
-      default:
-        return route.abort();
+            password: "browser-test-password",
+          });
+          return route.fulfill({ json: { token } });
+        case "/api/auth/me":
+          expect(request.headers().authorization).toBe(`Bearer ${token}`);
+          return route.fulfill({
+            json: {
+              id: 25,
+              email,
+              role,
+              business_id: role === "owner" ? 31 : null,
+            },
+          });
+        case "/api/auth/logout-all":
+          expect(request.method()).toBe("POST");
+          expect(request.headers().authorization).toBe(`Bearer ${token}`);
+          revoked = true;
+          return route.fulfill({ json: { ok: true } });
+        default:
+          return route.abort();
+      }
+    });
+    if (role === "admin") {
+      const colorScheme = testInfo.project.name === "mobile" ? "dark" : "light";
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.goto("/");
+      const adminLink = page
+        .getByRole("contentinfo")
+        .getByRole("link", { name: "Admin login" });
+      await adminLink.click();
+      await expect(
+        page.getByRole("heading", { name: "Admin login" }),
+      ).toBeVisible();
+      await page.getByRole("link", { name: "Back", exact: true }).click();
+      await expect(page).toHaveURL("/");
+      await adminLink.click();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-theme",
+        colorScheme,
+      );
+      await page.screenshot({ path: testInfo.outputPath("admin-login.png") });
+      await page.getByLabel("Email address").fill("owner@example.test");
+      await page
+        .getByLabel("Password", { exact: true })
+        .fill("browser-test-password");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      const error = page.getByRole("dialog", { name: "Unable to sign in" });
+      await expect(error).toBeVisible();
+      await error.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(page).toHaveURL(loginPath);
+    } else {
+      await page.goto(loginPath);
     }
+    await page.getByLabel("Email address").fill(email);
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("browser-test-password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Login successful!" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Go to dashboard" }).click();
+    await expect(page).toHaveURL(home);
+    await expect(page.getByText(email)).toBeVisible();
+    if (role === "admin") {
+      await page
+        .locator("main")
+        .getByRole("link", { name: "Open audit logs" })
+        .click();
+      await expect(page).toHaveURL("/admin/audit");
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(page).toHaveURL("/admin");
+    }
+    await page.screenshot({
+      path: testInfo.outputPath(`workspace-${role}-test-fixture.png`),
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Sign out everywhere" }).click();
+    const confirm = page.getByRole("dialog", { name: "Sign out everywhere?" });
+    expect(revoked).toBe(false);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(
+      page.getByRole("button", { name: "Account menu" }),
+    ).toBeFocused();
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Sign out everywhere" }).click();
+    await confirm.getByRole("button", { name: "Sign out everywhere" }).click();
+    await expect(page).toHaveURL(loginPath);
+    await expect(
+      page.getByRole("dialog", { name: "Logged out successfully!" }),
+    ).toBeVisible();
+    expect(revoked).toBe(true);
   });
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("browser-test-password");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(home);
-  await expect(page.getByText(email)).toBeVisible();
-  await page.screenshot({
-    path: testInfo.outputPath(`workspace-${role}-test-fixture.png`),
-    fullPage: true,
-  });
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Sign out everywhere" }).click();
-  const confirm = page.getByRole("dialog", { name: "Sign out everywhere?" });
-  expect(revoked).toBe(false);
-  await confirm.getByRole("button", { name: "Cancel" }).click();
-  await expect(
-    page.getByRole("button", { name: "Account menu" }),
-  ).toBeFocused();
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Sign out everywhere" }).click();
-  await confirm.getByRole("button", { name: "Sign out everywhere" }).click();
-  await expect(page).toHaveURL(/\/login$/);
-  await expect(
-    page.getByText("Signed out everywhere", { exact: true }),
-  ).toBeVisible();
-  expect(revoked).toBe(true);
-});

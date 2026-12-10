@@ -259,6 +259,12 @@ export function createSession(
           "The registered business could not be verified.",
         );
       }
+      if (attempt?.kind === "admin-login" && identity.role !== "admin") {
+        throw new ApiError(
+          "unexpected",
+          "VOXORA could not verify platform administrator access.",
+        );
+      }
       publish({
         ...snapshot,
         status: "authenticated",

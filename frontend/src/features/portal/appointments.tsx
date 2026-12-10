@@ -5,6 +5,8 @@ import { CalendarDays, ChevronLeft, ChevronRight, List } from "lucide-react";
 import { Badge, Button, Input } from "@/components/ui/fields";
 import { Dialog } from "@/components/ui/overlays";
 import type { ApiClient } from "@/services/api/client";
+import { normalizeApiError } from "@/services/api/errors";
+import { FormActions, useUnsavedChanges } from "@/routes/workspace-navigation";
 import {
   portalReads,
   readAvailability,
@@ -148,6 +150,12 @@ function BookingForm({
   existing,
   initialDay,
   onDone,
+  onBack,
+  onUncertain,
+  discard,
+  onEdit,
+  onContinue,
+  onDiscard,
 }: {
   timezone: string;
   services: Service[];
@@ -155,6 +163,12 @@ function BookingForm({
   existing?: Appointment;
   initialDay: string;
   onDone: (message: string) => void;
+  onBack: () => void;
+  onUncertain: () => void;
+  discard: boolean;
+  onEdit: () => void;
+  onContinue: () => void;
+  onDiscard: () => void;
 }) {
   const today = businessDay(timezone);
   const [day, setDay] = useState(initialDay < today ? today : initialDay);
@@ -163,6 +177,8 @@ function BookingForm({
   );
   const [staffId, setStaffId] = useState(existing?.staff_id ?? 0);
   const [selected, setSelected] = useState("");
+  const [uncertain, setUncertain] = useState(false);
+  const locked = useRef(false);
   const availability = usePortalQuery(
     "availability",
     (api, signal) => readAvailability(api, signal, service, day),
@@ -189,7 +205,8 @@ function BookingForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !slot) return;
+    if (locked.current || discard || uncertain || !slot) return;
+    locked.current = true;
     try {
       if (existing) {
         await moveAction.mutateAsync({ id: existing.id, start: slot.start });
@@ -208,15 +225,27 @@ function BookingForm({
         });
         onDone("Appointment booked.");
       }
-    } catch {
+    } catch (issue) {
+      const failure = normalizeApiError(issue);
+      if (
+        failure.code === "network" ||
+        failure.code === "timeout" ||
+        (failure.status ?? 0) >= 500
+      ) {
+        setUncertain(true);
+        onUncertain();
+      }
       setSelected("");
       void availability.refetch();
+    } finally {
+      locked.current = false;
     }
   }
 
   return (
     <form
       className="portal-form"
+      onChange={onEdit}
       onSubmit={(event) => {
         void submit(event);
       }}
@@ -328,10 +357,37 @@ function BookingForm({
           the original if the new time cannot be booked.
         </p>
       )}
-      <Feedback error={error} />
-      <Button type="submit" loading={busy} disabled={!slot}>
-        {existing ? "Confirm reschedule" : "Confirm booking"}
-      </Button>
+      {uncertain ? (
+        <p role="alert">
+          The server did not confirm the outcome. Review the refreshed
+          appointments list before making another booking.
+        </p>
+      ) : (
+        <Feedback inline error={error} />
+      )}
+      {discard ? (
+        <div className="portal-stack">
+          <strong>Unsaved changes</strong>
+          <p>
+            You have unsaved changes. Are you sure you want to leave this page?
+          </p>
+          <div className="popup-actions popup-actions--paired">
+            <Button variant="secondary" onClick={onContinue}>
+              Continue editing
+            </Button>
+            <Button className="popup-danger" onClick={onDiscard}>
+              Discard changes
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <FormActions
+          label={existing ? "Confirm reschedule" : "Confirm booking"}
+          busy={busy}
+          dirty={Boolean(slot) && !uncertain}
+          onBack={onBack}
+        />
+      )}
     </form>
   );
 }
@@ -340,34 +396,64 @@ function CancelForm({
   appointment,
   done,
   dismiss,
+  onUncertain,
 }: {
   appointment: Appointment;
   done: (message: string) => void;
   dismiss: () => void;
+  onUncertain: () => void;
 }) {
   const mutation = usePortalMutation(cancel, [
     "appointments",
     "availability",
     "summary",
   ]);
+  const [uncertain, setUncertain] = useState(false);
+  const locked = useRef(false);
   return (
     <div className="portal-stack">
-      <Feedback error={mutation.error} />
+      {uncertain ? (
+        <p role="alert">
+          The server did not confirm cancellation. Review the refreshed
+          appointments list.
+        </p>
+      ) : (
+        <Feedback inline error={mutation.error} />
+      )}
       <div className="portal-inline portal-actions">
         <Button
           variant="secondary"
+          data-safe-action
           disabled={mutation.isPending}
           onClick={dismiss}
         >
           Keep appointment
         </Button>
         <Button
+          className="popup-danger"
           loading={mutation.isPending}
-          onClick={() =>
+          disabled={uncertain}
+          onClick={() => {
+            if (locked.current || uncertain) return;
+            locked.current = true;
             mutation.mutate(appointment.id, {
               onSuccess: () => done("Appointment cancelled."),
-            })
-          }
+              onError: (error) => {
+                const failure = normalizeApiError(error);
+                if (
+                  failure.code === "network" ||
+                  failure.code === "timeout" ||
+                  (failure.status ?? 0) >= 500
+                ) {
+                  setUncertain(true);
+                  onUncertain();
+                }
+              },
+              onSettled: () => {
+                locked.current = false;
+              },
+            });
+          }}
         >
           Cancel appointment
         </Button>
@@ -381,18 +467,23 @@ function AppointmentManager({
   appointments,
   staff,
   services,
+  reconcile,
 }: {
   timezone: string;
   appointments: Appointment[];
   staff: Staff[];
   services: Service[];
+  reconcile: () => Promise<boolean>;
 }) {
   const [view, setView] = useState<"list" | "calendar">("calendar");
   const [day, setDay] = useState(() => businessDay(timezone));
   const [action, setAction] = useState<Action>();
+  const [draft, setDraft] = useState<"clean" | "edited" | "confirm">("clean");
   const [success, setSuccess] = useState("");
+  const [review, setReview] = useState<"pending" | "ready" | "failed">();
   const focusReturn = useRef<HTMLButtonElement | null>(null);
   const writePending = useIsMutating() > 0;
+  useUnsavedChanges(draft !== "clean");
   const selected =
     view === "list"
       ? appointments
@@ -405,14 +496,29 @@ function AppointmentManager({
       : action.kind === "reschedule"
         ? "Reschedule appointment"
         : "Cancel appointment?";
-  function done(message: string) {
+  function close() {
     setAction(undefined);
+    setDraft("clean");
+  }
+  function requestClose() {
+    if (writePending) return;
+    if (draft === "clean") close();
+    else setDraft(draft === "edited" ? "confirm" : "edited");
+  }
+  function done(message: string) {
+    close();
     setSuccess(message);
   }
   function open(next: Action, trigger: HTMLButtonElement) {
+    if (review) return;
     focusReturn.current = trigger;
     setSuccess("");
     setAction(next);
+  }
+  async function refreshReview() {
+    setView("list");
+    setReview("pending");
+    setReview((await reconcile()) ? "ready" : "failed");
   }
 
   return (
@@ -423,12 +529,32 @@ function AppointmentManager({
       >
         <Button
           onClick={(event) => open({ kind: "book" }, event.currentTarget)}
-          disabled={!services.length || !staff.length}
+          disabled={Boolean(review) || !services.length || !staff.length}
         >
           Book appointment
         </Button>
       </PortalHeading>
-      <Feedback success={success} />
+      {review && (
+        <div className="portal-notice" role="status">
+          Review the appointments list to check whether the last request took
+          effect.
+          {review === "failed" && (
+            <Button variant="secondary" onClick={() => void refreshReview()}>
+              Reload appointments
+            </Button>
+          )}
+          {review === "ready" && (
+            <Button variant="secondary" onClick={() => setReview(undefined)}>
+              I reviewed the appointments
+            </Button>
+          )}
+        </div>
+      )}
+      <Feedback
+        saved={Boolean(success && success !== "Appointment cancelled.")}
+        success={success || undefined}
+        onBack={() => setView("list")}
+      />
       {(!services.length || !staff.length) && (
         <p className="muted portal-notice">
           Booking requires at least one service and staff member.
@@ -525,7 +651,7 @@ function AppointmentManager({
       <Dialog
         open={Boolean(action)}
         onOpenChange={(open) => {
-          if (!open && !writePending) setAction(undefined);
+          if (!open) requestClose();
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -535,6 +661,8 @@ function AppointmentManager({
           )?.focus();
         }}
         title={title}
+        tone={action?.kind === "cancel" ? "warning" : "info"}
+        dismissible={!writePending}
         description={
           action?.kind === "cancel"
             ? `Cancel appointment #${action.appointment.id} and release its time slot?`
@@ -546,7 +674,8 @@ function AppointmentManager({
             <CancelForm
               appointment={action.appointment}
               done={done}
-              dismiss={() => setAction(undefined)}
+              dismiss={close}
+              onUncertain={() => void refreshReview()}
             />
           ) : (
             <BookingForm
@@ -558,6 +687,15 @@ function AppointmentManager({
                 action.kind === "reschedule" ? action.appointment : undefined
               }
               onDone={done}
+              onBack={requestClose}
+              onUncertain={() => {
+                setDraft("clean");
+                void refreshReview();
+              }}
+              discard={draft === "confirm"}
+              onEdit={() => setDraft("edited")}
+              onContinue={() => setDraft("edited")}
+              onDiscard={close}
             />
           ))}
       </Dialog>
@@ -571,13 +709,21 @@ export function Appointments() {
   const services = usePortalQuery("services", portalReads.services);
   const staff = usePortalQuery("staff", portalReads.staff);
   return (
-    <Load queries={[business, appointments, services, staff]}>
+    <Load
+      queries={[
+        business,
+        ...(!appointments.data ? [appointments] : []),
+        services,
+        staff,
+      ]}
+    >
       {business.data && appointments.data && services.data && staff.data && (
         <AppointmentManager
           timezone={business.data.timezone}
           appointments={appointments.data}
           services={services.data}
           staff={staff.data}
+          reconcile={async () => (await appointments.refetch()).isSuccess}
         />
       )}
     </Load>

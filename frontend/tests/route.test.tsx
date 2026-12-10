@@ -50,18 +50,16 @@ describe("application routes", () => {
     ).toBeVisible();
   });
 
-  it.each(["/app", "/admin"])(
-    "redirects an anonymous visit to %s",
-    async (path) => {
-      open(path);
-      expect(
-        await screen.findByRole("heading", { name: "Sign in to VOXORA" }),
-      ).toBeVisible();
-      expect(
-        screen.queryByRole("heading", { name: /workspace/i }),
-      ).not.toBeInTheDocument();
-    },
-  );
+  it.each([
+    ["/app", "Sign in to VOXORA"],
+    ["/admin", "Admin login"],
+  ])("redirects an anonymous visit to %s", async (path, title) => {
+    open(path);
+    expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: /workspace/i }),
+    ).not.toBeInTheDocument();
+  });
 
   it("withholds workspace content while identity is resolving", async () => {
     const wait = deferred<typeof owner>();
@@ -89,6 +87,7 @@ describe("application routes", () => {
 
   it.each([
     { identity: owner, path: "/admin", title: "Access denied" },
+    { identity: owner, path: "/admin/login", title: "Access denied" },
     { identity: employee, path: "/admin", title: "Access denied" },
     { identity: employee, path: "/app", title: "Business workspace" },
     {
@@ -119,6 +118,10 @@ describe("application routes", () => {
       await screen.findByRole("button", { name: "Account menu" }),
     );
     await user.click(screen.getByRole("menuitem", { name: /^Sign out$/ }));
+    await user.click(await screen.findByRole("button", { name: /^Logout$/ }));
+    await user.click(
+      await screen.findByRole("button", { name: "Back to login" }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Sign in to VOXORA" }),
     ).toBeVisible();
@@ -156,6 +159,8 @@ describe("safe redirects", () => {
     "/app/../login",
     "/app%2f..",
     "/admin?email=user",
+    "/admin/login",
+    "/admin/login/",
     "/app\n",
     "/register",
   ])("rejects %j", (path) => {

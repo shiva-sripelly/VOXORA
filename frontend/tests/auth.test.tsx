@@ -116,6 +116,10 @@ describe("auth forms and redirects", () => {
       const app = open("/login", adapter, { returnTo: "//outside.example" });
       const { user, submit } = await fillLogin();
       await user.click(submit);
+      if (identity.role === "admin" || identity.business_id !== null)
+        await user.click(
+          await screen.findByRole("button", { name: "Go to dashboard" }),
+        );
       expect(await screen.findByRole("heading", { name: title })).toBeVisible();
       expect(adapter).toHaveBeenCalledTimes(2);
       app.close();
@@ -136,7 +140,7 @@ describe("auth forms and redirects", () => {
     ],
     [503, "sensitive details", "VOXORA is temporarily unavailable."],
   ])(
-    "handles status %i with safe inline feedback",
+    "handles status %i with safe popup feedback",
     async (status, detail, message) => {
       const adapter = vi.fn<AxiosAdapter>(async (config) => {
         throw rejected(config, status, { detail });
@@ -144,7 +148,9 @@ describe("auth forms and redirects", () => {
       const app = open("/login", adapter);
       const { user, submit } = await fillLogin();
       await user.click(submit);
-      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(
+        await screen.findByRole("dialog", { name: "Unable to sign in" }),
+      ).toHaveTextContent(message);
       expect(adapter).toHaveBeenCalledTimes(1);
       expect(app.session.getSnapshot()).toMatchObject({ status: "anonymous" });
     },
@@ -158,9 +164,9 @@ describe("auth forms and redirects", () => {
     });
     const { user, submit } = await fillLogin();
     await user.click(submit);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "could not verify your session",
-    );
+    expect(
+      await screen.findByRole("dialog", { name: "Unable to sign in" }),
+    ).toHaveTextContent("could not verify your session");
     expect(submit).toBeEnabled();
     expect(app.session.getSnapshot().status).toBe("anonymous");
   });
@@ -183,6 +189,9 @@ describe("auth forms and redirects", () => {
         expect(app.session.getSnapshot().status).toBe("authenticated"),
       );
     });
+    await user.click(
+      await screen.findByRole("button", { name: "Go to dashboard" }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Business workspace" }),
     ).toBeVisible();
@@ -222,9 +231,14 @@ describe("auth forms and redirects", () => {
     await user.type(confirmation, "example-password");
     await user.click(submit);
     expect(
-      await screen.findByRole("heading", { name: "Business workspace" }),
+      await screen.findByRole("dialog", {
+        name: "Account created successfully!",
+      }),
     ).toBeVisible();
-    expect(screen.getByText("Business account created")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Continue to setup" }));
+    expect(
+      await screen.findByRole("heading", { name: "Receptionist onboarding" }),
+    ).toBeVisible();
     app.close();
   });
 
@@ -237,9 +251,9 @@ describe("auth forms and redirects", () => {
     const user = userEvent.setup();
     await fillRegistration(user, "example-password");
     await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "account may already have been created",
-    );
+    expect(
+      await screen.findByRole("dialog", { name: "Unable to create account" }),
+    ).toHaveTextContent("account may already have been created");
     expect(
       screen.queryByRole("heading", { name: "Business workspace" }),
     ).not.toBeInTheDocument();
@@ -304,22 +318,19 @@ describe("account menu", () => {
       );
       if (success) {
         expect(
-          await screen.findByRole("heading", { name: "Sign in to VOXORA" }),
+          await screen.findByRole("dialog", {
+            name: "Logged out successfully!",
+          }),
         ).toBeVisible();
-        expect(screen.getByText("Signed out everywhere")).toBeVisible();
       } else {
-        expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-          "could not confirm sign-out everywhere",
-        );
+        const error = await screen.findByRole("dialog", {
+          name: "Could not confirm logout",
+        });
         expect(app.session.getSnapshot().status).toBe("authenticated");
         await user.click(
-          within(dialog).getByRole("button", {
-            name: "Sign out of this browser",
-          }),
+          within(error).getByRole("button", { name: /^Close$/ }),
         );
-        expect(
-          await screen.findByRole("heading", { name: "Sign in to VOXORA" }),
-        ).toBeVisible();
+        expect(app.session.getSnapshot().status).toBe("authenticated");
       }
       expect(adapter).toHaveBeenCalledTimes(2);
       app.close();

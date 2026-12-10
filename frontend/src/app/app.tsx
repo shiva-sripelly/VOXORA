@@ -1,4 +1,6 @@
 import { OverlayProviders } from "@/components/ui/overlays";
+import { PopupProvider } from "@/components/ui/popups";
+import { WorkspaceNavigation } from "@/routes/workspace-navigation";
 import { SessionProvider } from "@/features/session/provider";
 import type { Session } from "@/features/session/session";
 import { AppRoutes } from "@/routes/routes";
@@ -9,7 +11,11 @@ export function App({ session }: { session: Session }) {
     <ErrorBoundary>
       <SessionProvider session={session}>
         <OverlayProviders>
-          <AppRoutes />
+          <PopupProvider>
+            <WorkspaceNavigation>
+              <AppRoutes />
+            </WorkspaceNavigation>
+          </PopupProvider>
         </OverlayProviders>
       </SessionProvider>
     </ErrorBoundary>

@@ -118,18 +118,28 @@ def register(body: schemas.RegisterIn, db: Session = Depends(get_db), request: R
 
 @router.post("/auth/login", dependencies=[Depends(rate_limit_auth)])
 def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db), response: Response = None):
+    return _login(body, request, db, response)
+
+
+@router.post("/auth/admin/login", dependencies=[Depends(rate_limit_auth)])
+def admin_login(body: schemas.LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    return _login(body, request, db, response, platform_only=True)
+
+
+def _login(body: schemas.LoginIn, request: Request, db: Session, response: Response | None,
+           *, platform_only: bool = False):
     email_norm = body.email.lower()
     auth_policy = "fail_closed" if settings.auth_rate_limit_fail_closed else "local_strict"
     check_rate_limit("auth_email", email_norm, settings.auth_rate_limit_per_minute, auth_policy)
 
     user = db.scalars(select(User).where(User.email == email_norm)).first()
-    now = datetime.now(timezone.utc)
-    if user and user.locked_until and _aware(user.locked_until) > now:
-        raise HTTPException(429, "Account temporarily locked")
-
-    if not user:
+    if not user or (platform_only and user.role != Role.admin.value):
         verify_password(body.password, DUMMY_PASSWORD_HASH)
         raise HTTPException(401, "Invalid credentials")
+
+    now = datetime.now(timezone.utc)
+    if user.locked_until and _aware(user.locked_until) > now:
+        raise HTTPException(429, "Account temporarily locked")
 
     if not verify_password(body.password, user.password_hash):
         lock_at = now + timedelta(minutes=15)

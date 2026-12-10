@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useLocation } from "react-router";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router";
+import { ArrowLeft, ArrowRight, Eye, EyeOff } from "lucide-react";
 import { z } from "zod";
 import {
   Button,
+  ButtonLink,
   FieldErrorMessage,
   Input,
   Label,
 } from "@/components/ui/fields";
-import { Toast } from "@/components/ui/overlays";
+import { ActionPopup, usePopup } from "@/components/ui/popups";
 import { useSession } from "@/features/session/use-session";
 import type { AuthRequest } from "@/services/api/auth";
 import { normalizeApiError } from "@/services/api/errors";
@@ -91,15 +92,20 @@ function isField(value: unknown): value is keyof Fields {
 export function AuthScreen({ kind }: { kind: AuthRequest["kind"] }) {
   const { session } = useSession();
   const { state } = useLocation();
+  const navigate = useNavigate();
+  const show = usePopup();
   const registration = kind === "register";
+  const admin = kind === "admin-login";
   const [visible, setVisible] = useState(false);
   const [confirmationVisible, setConfirmationVisible] = useState(false);
-  const [error, setErrorMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
   const reason: unknown = state?.reason;
   const signedOut = reason === "signed-out" || reason === "signed-out-all";
-  const [toastOpen, setToastOpen] = useState(!registration && signedOut);
+  const confirmLogout = !registration && signedOut;
+  const closeLogout = () => {
+    void navigate(admin ? "/admin/login" : "/login", { replace: true });
+  };
 
   const {
     register,
@@ -124,7 +130,6 @@ export function AuthScreen({ kind }: { kind: AuthRequest["kind"] }) {
   async function submit(values: Fields) {
     if (request.current) return;
     clearErrors();
-    setErrorMessage("");
     const parsed = registration
       ? { kind: "register" as const, result: registerSchema.safeParse(values) }
       : { kind: "login" as const, result: loginSchema.safeParse(values) };
@@ -143,7 +148,7 @@ export function AuthScreen({ kind }: { kind: AuthRequest["kind"] }) {
 
     const { email: address, password } = parsed.result.data;
     let input: AuthRequest = {
-      kind: "login",
+      kind: admin ? "admin-login" : "login",
       data: { email: address, password },
     };
     if (parsed.kind === "register") {
@@ -178,11 +183,17 @@ export function AuthScreen({ kind }: { kind: AuthRequest["kind"] }) {
           (apiError.code === "timeout" ||
             apiError.code === "network" ||
             (apiError.status ?? 0) >= 500);
-        setErrorMessage(
-          uncertain
-            ? "VOXORA could not confirm registration. If your account was created, you can sign in before trying again."
-            : apiError.message,
-        );
+        const message = uncertain
+          ? "VOXORA could not confirm registration. If your account was created, you can sign in before trying again."
+          : apiError.message;
+        show({
+          tone: "error",
+          title: registration
+            ? "Unable to create account"
+            : "Unable to sign in",
+          description: message,
+          primary: { label: "Close" },
+        });
       }
     } finally {
       if (request.current === controller) {
@@ -299,16 +310,33 @@ export function AuthScreen({ kind }: { kind: AuthRequest["kind"] }) {
         </svg>
       </aside>
       <div className="auth-content">
+        {admin && (
+          <ButtonLink variant="secondary">
+            <Link to="/" className="auth-back">
+              <ArrowLeft size={16} aria-hidden /> Back
+            </Link>
+          </ButtonLink>
+        )}
         <p className="auth-eyebrow">
-          {registration ? "Business account" : "Welcome back"}
+          {admin
+            ? "Platform administration"
+            : registration
+              ? "Business account"
+              : "Welcome back"}
         </p>
         <h1>
-          {registration ? "Create a business account" : "Sign in to VOXORA"}
+          {admin
+            ? "Admin login"
+            : registration
+              ? "Create a business account"
+              : "Sign in to VOXORA"}
         </h1>
         <p className="muted">
-          {registration
-            ? "Create your business and its owner account."
-            : "Access your business or platform workspace."}
+          {admin
+            ? "Sign in to the VOXORA Platform Admin Dashboard."
+            : registration
+              ? "Create your business and its owner account."
+              : "Access your business or platform workspace."}
         </p>
         {!registration && (reason === "expired" || reason === "revoked") && (
           <p className="auth-notice" role="status">
@@ -410,35 +438,45 @@ export function AuthScreen({ kind }: { kind: AuthRequest["kind"] }) {
               </div>
             </div>
           )}
-          {error && (
-            <p role="alert" className="auth-error">
-              {error}
-            </p>
-          )}
           <Button type="submit" loading={busy} className="auth-submit">
             {registration ? "Create account" : "Sign in"}{" "}
             {!busy && <ArrowRight size={16} aria-hidden />}
           </Button>
         </form>
-        <p className="auth-switch">
-          {registration ? "Already have an account?" : "New to VOXORA?"}{" "}
-          <Link
-            to={registration ? "/login" : "/register"}
-            state={{ returnTo: state?.returnTo }}
-          >
-            {registration ? "Sign in" : "Create a business account"}
-          </Link>
-        </p>
-        {signedOut && (
-          <Toast
-            open={toastOpen}
-            onOpenChange={setToastOpen}
-            tone="success"
-            title={
-              reason === "signed-out-all"
-                ? "Signed out everywhere"
-                : "Signed out"
-            }
+        {!admin && (
+          <p className="auth-switch">
+            {registration ? "Already have an account?" : "New to VOXORA?"}{" "}
+            <Link
+              to={registration ? "/login" : "/register"}
+              state={{ returnTo: state?.returnTo }}
+            >
+              {registration ? "Sign in" : "Create a business account"}
+            </Link>
+          </p>
+        )}
+        {confirmLogout && (
+          <ActionPopup
+            close={closeLogout}
+            popup={{
+              tone: "success",
+              title: "Logged out successfully!",
+              description:
+                reason === "signed-out-all"
+                  ? "You have been securely signed out of your VOXORA account on all devices."
+                  : "You have been securely signed out of your VOXORA account.",
+              primary: { label: "Back to login" },
+            }}
+          />
+        )}
+        {!registration && (reason === "expired" || reason === "revoked") && (
+          <ActionPopup
+            close={closeLogout}
+            popup={{
+              tone: "warning",
+              title: reason === "expired" ? "Session expired" : "Session ended",
+              description: "Sign in again to access your workspace.",
+              primary: { label: "Back to login" },
+            }}
           />
         )}
       </div>

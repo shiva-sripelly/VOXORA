@@ -5,6 +5,9 @@ from time import perf_counter
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -42,6 +45,15 @@ app.include_router(voice_router, prefix="/api")
 app.include_router(voice_worker_router, prefix="/api")
 app.include_router(escalations_router, prefix="/api")
 app.include_router(operations_router, prefix="/api")
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if not request.url.path.startswith("/api/auth/"):
+        return await request_validation_exception_handler(request, exc)
+    # Pydantic's raw input can be a password or the entire authentication body.
+    detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
 
 request_log = logging.getLogger("voxora.requests")
 

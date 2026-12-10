@@ -23,9 +23,8 @@ import type { LucideIcon } from "lucide-react";
 import { Brand } from "@/components/common/brand";
 import { ThemeSwitcher } from "@/components/common/theme-switcher";
 import { AccountMenu } from "@/features/session/account-menu";
-import { useSession } from "@/features/session/use-session";
 import { Badge } from "@/components/ui/fields";
-import { Dialog, Toast } from "@/components/ui/overlays";
+import { Dialog } from "@/components/ui/overlays";
 import { portalReads, usePortalQuery, useTenantSession } from "./api";
 import "./portal.css";
 
@@ -89,13 +88,9 @@ export function WorkspaceChrome({
   root: "/app" | "/admin";
   status?: ReactNode;
 }) {
-  const { snapshot } = useSession();
-  const entry =
-    snapshot.status === "authenticated" ? snapshot.entry : undefined;
   const tenant = root === "/app";
   const label = tenant ? "Tenant navigation" : "Platform navigation";
   const [drawer, setDrawer] = useState(false);
-  const [welcome, setWelcome] = useState(Boolean(entry));
   const { pathname } = useLocation();
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -160,16 +155,6 @@ export function WorkspaceChrome({
         <main id="main-content" tabIndex={-1} className="portal-content">
           <Outlet />
         </main>
-        {entry && (
-          <Toast
-            open={welcome}
-            onOpenChange={setWelcome}
-            tone="success"
-            title={
-              entry === "register" ? "Business account created" : "Signed in"
-            }
-          />
-        )}
       </div>
     </div>
   );

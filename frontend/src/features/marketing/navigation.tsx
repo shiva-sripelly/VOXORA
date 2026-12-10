@@ -102,6 +102,7 @@ export function MarketingFooter() {
           <SectionLinks />
           <Link to="/login">Sign in</Link>
           <Link to="/register">Get started</Link>
+          <Link to="/admin/login">Admin login</Link>
         </nav>
       </div>
     </footer>

@@ -1,5 +1,6 @@
 from datetime import date, datetime, time
 import re
+from typing import Annotated
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -9,9 +10,12 @@ VALID_DAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 
+NewPassword = Annotated[str, Field(min_length=10, max_length=128)]
+
+
 class RegisterIn(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=10, max_length=128)
+    password: NewPassword
     business_name: str = Field(min_length=1, max_length=200)
     industry: str = "general"
     timezone: str = "UTC"

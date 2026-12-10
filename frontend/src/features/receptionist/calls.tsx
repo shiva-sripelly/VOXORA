@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { Badge, ButtonLink, Input } from "@/components/ui/fields";
-import { usePortalQuery } from "@/features/portal/api";
+import { Badge, Input } from "@/components/ui/fields";
+import { usePortalQuery, useTenantSession } from "@/features/portal/api";
+import { privateQueryKey } from "@/features/session/session";
 import { Pagination, usePages } from "@/features/portal/pagination";
 import {
   Empty,
@@ -18,9 +19,22 @@ import "./receptionist.css";
 
 export function Calls() {
   const calls = usePortalQuery("calls", readCalls);
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [simulationsOnly, setSimulationsOnly] = useState(false);
+  const { queryClient, scope } = useTenantSession();
+  const viewKey = useMemo(
+    () => privateQueryKey(scope, "call-history-view"),
+    [scope],
+  );
+  const prior = queryClient.getQueryData<{
+    search: string;
+    status: string;
+    simulationsOnly: boolean;
+    page: number;
+  }>(viewKey);
+  const [search, setSearch] = useState(prior?.search ?? "");
+  const [status, setStatus] = useState(prior?.status ?? "");
+  const [simulationsOnly, setSimulationsOnly] = useState(
+    prior?.simulationsOnly ?? false,
+  );
   const term = search.trim().toLowerCase();
   const rows =
     calls.data?.filter(
@@ -35,7 +49,24 @@ export function Calls() {
           call.from === "web-test" ? "simulation" : null,
         ].some((value) => value?.toLowerCase().includes(term)),
     ) ?? [];
-  const pagination = usePages(rows);
+  const pagination = usePages(rows, 15, prior?.page);
+  useEffect(() => {
+    if (calls.data)
+      queryClient.setQueryData(viewKey, {
+        search,
+        status,
+        simulationsOnly,
+        page: pagination.page,
+      });
+  }, [
+    calls.data,
+    pagination.page,
+    queryClient,
+    search,
+    simulationsOnly,
+    status,
+    viewKey,
+  ]);
   const statuses = [...new Set(calls.data?.map((call) => call.status))].sort();
 
   return (
@@ -155,13 +186,7 @@ export function CallTranscript() {
       <PortalHeading
         title={valid ? `Call #${id}` : "Call unavailable"}
         summary="Saved conversation and call summary."
-      >
-        <ButtonLink variant="secondary">
-          <Link to="/app/calls">
-            <ArrowLeft size={16} aria-hidden /> Call history
-          </Link>
-        </ButtonLink>
-      </PortalHeading>
+      />
       {!valid ? (
         <Empty label="The call identifier is invalid" />
       ) : (

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/fields";
 
-export function usePages<T>(rows: readonly T[], limit = 15) {
-  const [requested, setPage] = useState(1);
+export function usePages<T>(rows: readonly T[], limit = 15, initialPage = 1) {
+  const [requested, setPage] = useState(initialPage);
   const last = Math.max(1, Math.ceil(rows.length / limit));
   const page = Math.min(requested, last);
   return {

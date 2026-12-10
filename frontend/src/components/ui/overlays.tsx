@@ -4,7 +4,7 @@ import {
   Toast as ToastPrimitive,
   Tooltip as TooltipPrimitive,
 } from "radix-ui";
-import { X } from "lucide-react";
+import { AlertCircle, AlertTriangle, Check, Info, X } from "lucide-react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 export function Dialog({
@@ -13,11 +13,21 @@ export function Dialog({
   description,
   children,
   onCloseAutoFocus,
+  tone,
+  icon,
+  dismissible = true,
+  onOpenAutoFocus,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Root> & {
   trigger?: ReactElement;
   title: string;
   description: string;
+  tone?: "success" | "warning" | "error" | "info";
+  icon?: ReactNode;
+  dismissible?: boolean;
+  onOpenAutoFocus?: ComponentProps<
+    typeof DialogPrimitive.Content
+  >["onOpenAutoFocus"];
   onCloseAutoFocus?: ComponentProps<
     typeof DialogPrimitive.Content
   >["onCloseAutoFocus"];
@@ -28,23 +38,70 @@ export function Dialog({
         <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>
       )}
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="dialog-backdrop" />
+        <DialogPrimitive.Overlay
+          className={
+            tone ? "dialog-backdrop popup-backdrop" : "dialog-backdrop"
+          }
+        />
         <DialogPrimitive.Content
-          className="dialog-content"
+          className={
+            tone
+              ? `dialog-content popup-panel popup-panel--${tone}`
+              : "dialog-content"
+          }
           onCloseAutoFocus={onCloseAutoFocus}
+          onOpenAutoFocus={(event) => {
+            if (onOpenAutoFocus) onOpenAutoFocus(event);
+            else if (tone && event.target instanceof HTMLElement) {
+              const safe =
+                event.target.querySelector<HTMLElement>("[data-safe-action]");
+              if (safe) {
+                event.preventDefault();
+                safe.focus();
+              }
+            }
+          }}
+          onEscapeKeyDown={(event) => {
+            if (!dismissible) event.preventDefault();
+          }}
+          onPointerDownOutside={(event) => {
+            if (tone || !dismissible) event.preventDefault();
+          }}
         >
+          {tone && (
+            <>
+              <div className="popup-brand">
+                <img src="/mark.svg" width="18" height="18" alt="" /> VOXORA
+              </div>
+              <div className="popup-symbol" aria-hidden="true">
+                {icon ??
+                  (tone === "success" ? (
+                    <Check />
+                  ) : tone === "warning" ? (
+                    <AlertTriangle />
+                  ) : tone === "error" ? (
+                    <AlertCircle />
+                  ) : (
+                    <Info />
+                  ))}
+                {tone === "success" && <span className="popup-particles" />}
+              </div>
+            </>
+          )}
           <DialogPrimitive.Title className="dialog-title">
             {title}
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="muted">
             {description}
           </DialogPrimitive.Description>
-          <DialogPrimitive.Close
-            className="icon-button overlay-close"
-            aria-label="Close dialog"
-          >
-            <X size={18} aria-hidden />
-          </DialogPrimitive.Close>
+          {dismissible && (
+            <DialogPrimitive.Close
+              className="icon-button overlay-close"
+              aria-label="Close dialog"
+            >
+              <X size={18} aria-hidden />
+            </DialogPrimitive.Close>
+          )}
           {children}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

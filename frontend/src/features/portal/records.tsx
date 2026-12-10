@@ -11,6 +11,7 @@ import {
 } from "./api";
 import type { Service, StaffInput } from "./api";
 import { Escalations } from "./escalations";
+import { FormActions, useFormDraft } from "@/routes/workspace-navigation";
 import {
   Empty,
   Feedback,
@@ -38,6 +39,7 @@ const createDoc = (api: ApiClient, data: { title: string; text: string }) =>
   });
 
 export function Services() {
+  const draft = useFormDraft();
   const { owner } = useTenantSession();
   const list = usePortalQuery("services", portalReads.services);
   const create = usePortalMutation(createService, [
@@ -93,7 +95,7 @@ export function Services() {
         </Panel>
         {owner && (
           <Panel title="Add a service">
-            <form className="portal-form" onSubmit={submit}>
+            <form className="portal-form" onSubmit={submit} {...draft.props}>
               <PortalField label="Service name">
                 <Input name="name" required pattern=".*\S.*" maxLength={200} />
               </PortalField>
@@ -116,10 +118,13 @@ export function Services() {
                   step={1}
                 />
               </PortalField>
-              <Button type="submit" loading={create.isPending}>
-                Add service
-              </Button>
+              <FormActions
+                label="Add service"
+                busy={create.isPending}
+                dirty={draft.dirty}
+              />
               <Feedback
+                saved
                 error={create.error}
                 success={create.isSuccess ? "Service added." : undefined}
               />
@@ -132,6 +137,7 @@ export function Services() {
 }
 
 export function Staff() {
+  const draft = useFormDraft();
   const { owner } = useTenantSession();
   const list = usePortalQuery("staff", portalReads.staff);
   const create = usePortalMutation(createStaff, [
@@ -190,7 +196,7 @@ export function Staff() {
         </Panel>
         {owner && (
           <Panel title="Add a staff member">
-            <form className="portal-form" onSubmit={submit}>
+            <form className="portal-form" onSubmit={submit} {...draft.props}>
               <PortalField label="Staff name">
                 <Input name="name" required pattern=".*\S.*" maxLength={200} />
               </PortalField>
@@ -209,10 +215,13 @@ export function Staff() {
                 This stores a staff preference. Live call transfer is planned
                 separately.
               </p>
-              <Button type="submit" loading={create.isPending}>
-                Add staff member
-              </Button>
+              <FormActions
+                label="Add staff member"
+                busy={create.isPending}
+                dirty={draft.dirty}
+              />
               <Feedback
+                saved
                 error={create.error}
                 success={create.isSuccess ? "Staff member added." : undefined}
               />
@@ -225,6 +234,7 @@ export function Staff() {
 }
 
 export function ManualKnowledgeEntry() {
+  const draft = useFormDraft();
   const { owner } = useTenantSession();
   const create = usePortalMutation(createDoc, [
     "knowledge",
@@ -249,7 +259,7 @@ export function ManualKnowledgeEntry() {
   }
   return owner ? (
     <Panel title="Add reference text">
-      <form className="portal-form" onSubmit={submit}>
+      <form className="portal-form" onSubmit={submit} {...draft.props}>
         <PortalField label="Title">
           <Input
             name="title"
@@ -266,10 +276,13 @@ export function ManualKnowledgeEntry() {
             onChange={(event) => event.currentTarget.setCustomValidity("")}
           />
         </PortalField>
-        <Button type="submit" loading={create.isPending}>
-          Save knowledge item
-        </Button>
+        <FormActions
+          label="Save knowledge item"
+          busy={create.isPending}
+          dirty={draft.dirty}
+        />
         <Feedback
+          saved
           error={create.error}
           success={create.isSuccess ? "Knowledge item saved." : undefined}
         />

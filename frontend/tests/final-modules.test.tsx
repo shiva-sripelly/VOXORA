@@ -132,6 +132,7 @@ describe("remaining frontend modules", () => {
     expect(
       await screen.findByText(/Microphone permission was denied/),
     ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Close$/ }));
     expect(allocated).toBe(0);
     await user.click(
       screen.getByRole("checkbox", { name: /microphone processing/i }),
@@ -261,6 +262,10 @@ describe("remaining frontend modules", () => {
     const user = await beginSimulation();
     await send(user, "Can I reschedule?");
     expect(await screen.findByText("Turn outcome uncertain")).toBeVisible();
+    const failure = screen.queryByRole("button", {
+      name: /^Close$/,
+    });
+    if (failure) await user.click(failure);
     expect(screen.getByLabelText("Message")).toBeDisabled();
     await user.click(
       await screen.findByRole("button", { name: "Recheck call history" }),

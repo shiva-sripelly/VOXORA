@@ -8,6 +8,17 @@ VOXORA is a multi-tenant AI voice and text receptionist SaaS built with FastAPI,
 
 ---
 
+## Manually provision a platform administrator
+
+Use the backend's Python environment and run the command from `backend/`, where the existing backend reads `.env`. Use the same `DATABASE_URL` as the deployed API and ensure its PostgreSQL migrations are current.
+
+1. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the backend environment. The example file leaves the password empty. Use a unique password of 10–128 characters from your password manager.
+2. Run `python -m scripts.create_admin`. The command creates a platform administrator without a business association. An existing administrator email is a no-op, and a tenant email is rejected.
+3. Remove the `ADMIN_PASSWORD` line or set it back to empty in your backend `.env`. If it was exported, also clear it from that shell (`Remove-Item Env:ADMIN_PASSWORD` in PowerShell or `unset ADMIN_PASSWORD` in a POSIX shell). Keep the password in your password manager. The backend `.env` is ignored by Git.
+4. Open the landing page and select **Admin login** in the footer.
+
+To rotate an existing platform administrator password, temporarily set the same `ADMIN_EMAIL` and the new `ADMIN_PASSWORD`, then run `python -m scripts.reset_admin_password`. The reset revokes all existing sessions for that administrator. Remove the provisioning password from the environment again after the command succeeds.
+
 ## Problem Statement
 
 Small and mid-sized service businesses lose bookings and leads when calls go unanswered, rely on brittle IVR trees, or risk AI assistants hallucinating policies and double-booking staff. VOXORA provides a strictly tenant-isolated, tool-grounded AI receptionist that answers business-specific questions from verified knowledge documents, checks real staff schedules, books/reschedules/cancels appointments atomically, and warms-transfers callers to verified staff numbers when human help is requested.

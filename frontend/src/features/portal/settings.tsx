@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Badge, Button, Input, Textarea } from "@/components/ui/fields";
 import { ApiError } from "@/services/api/errors";
@@ -13,6 +13,7 @@ import {
 import type { Business, BusinessChange, Hours } from "./api";
 import { Feedback, Load, Panel, PortalField, PortalHeading } from "./ui";
 import { PhoneVerification } from "./verification";
+import { FormActions, useUnsavedChanges } from "@/routes/workspace-navigation";
 
 export const portalZones = Array.from(
   new Set([
@@ -24,15 +25,6 @@ export const portalZones = Array.from(
   ]),
 );
 
-function FormFeedback({ error, saved }: { error: unknown; saved: boolean }) {
-  return (
-    <Feedback
-      error={error}
-      success={saved ? "Business settings saved." : undefined}
-    />
-  );
-}
-
 function ProfileForm({ business }: { business: Business }) {
   const { owner } = useTenantSession();
   const update = usePortalMutation(saveBusiness, [
@@ -42,18 +34,23 @@ function ProfileForm({ business }: { business: Business }) {
   ]);
   const [error, setError] = useState<unknown>();
   const [edited, setEdited] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!owner || update.isPending) return;
-    const form = new FormData(event.currentTarget);
-    const value = (key: string) => String(form.get(key) ?? "").trim();
-    const next = {
+  const submitting = useRef(false);
+  useUnsavedChanges(owner && edited);
+  function read(form: HTMLFormElement) {
+    const values = new FormData(form);
+    const value = (key: string) => String(values.get(key) ?? "").trim();
+    return {
       name: value("name"),
       industry: value("industry"),
       timezone: value("timezone"),
       phone: value("phone") || null,
     };
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!owner || submitting.current || !edited) return;
+    const next = read(event.currentTarget);
     const patch: BusinessChange = {};
     if (next.name !== business.name) patch.name = next.name;
     if (next.industry !== business.industry) patch.industry = next.industry;
@@ -64,11 +61,14 @@ function ProfileForm({ business }: { business: Business }) {
       setError(new ApiError("unexpected", "No profile changes to save."));
       return;
     }
+    submitting.current = true;
     try {
       await update.mutateAsync(patch);
       setEdited(false);
     } catch {
       /* Feedback is rendered from mutation state. */
+    } finally {
+      submitting.current = false;
     }
   }
 
@@ -78,9 +78,17 @@ function ProfileForm({ business }: { business: Business }) {
       onSubmit={(event) => {
         void submit(event);
       }}
-      onChange={() => setEdited(true)}
+      onChange={(event) => {
+        const next = read(event.currentTarget);
+        setEdited(
+          next.name !== business.name ||
+            next.industry !== business.industry ||
+            next.timezone !== business.timezone ||
+            next.phone !== business.phone,
+        );
+      }}
     >
-      <div className="portal-form-grid">
+      <fieldset className="portal-form-grid" disabled={update.isPending}>
         <PortalField label="Business name">
           <Input
             name="name"
@@ -125,21 +133,24 @@ function ProfileForm({ business }: { business: Business }) {
             readOnly={!owner}
           />
         </PortalField>
-      </div>
+      </fieldset>
       {owner && (
         <>
           <p className="muted portal-caption">
             Changing the business phone resets verification and deactivates the
             receptionist. Use an international phone number.
           </p>
-          <FormFeedback
+          <Feedback
+            saved
             error={error ?? update.error}
-            saved={update.isSuccess && !error && !edited}
+            success={
+              update.isSuccess && !error && !edited
+                ? "Your business profile has been updated successfully."
+                : undefined
+            }
           />
           <div className="portal-inline">
-            <Button type="submit" loading={update.isPending} disabled={!edited}>
-              Save business profile
-            </Button>
+            <FormActions busy={update.isPending} dirty={edited} />
             {edited && <Badge tone="warning">Unsaved changes</Badge>}
           </div>
         </>
@@ -152,89 +163,107 @@ export function ReceptionistForm({ business }: { business: Business }) {
   const { owner } = useTenantSession();
   const update = usePortalMutation(saveBusiness, ["business", "readiness"]);
   const [edited, setEdited] = useState(false);
+  useUnsavedChanges(owner && edited);
+  const submitting = useRef(false);
+  function read(formElement: HTMLFormElement) {
+    const form = new FormData(formElement);
+    return {
+      policies: String(form.get("policies") ?? "").trim(),
+      greeting: String(form.get("greeting") ?? ""),
+      receptionist_name: String(form.get("receptionist_name") ?? "").trim(),
+      fallback_phone: String(form.get("fallback_phone") ?? "").trim() || null,
+      transcript_retention_days: Number(form.get("transcript_retention_days")),
+    };
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!owner || update.isPending) return;
-    const form = new FormData(event.currentTarget);
-    update.mutate(
-      {
-        policies: String(form.get("policies") ?? "").trim(),
-        greeting: String(form.get("greeting") ?? ""),
-        receptionist_name: String(form.get("receptionist_name") ?? "").trim(),
-        fallback_phone: String(form.get("fallback_phone") ?? "").trim() || null,
-        transcript_retention_days: Number(
-          form.get("transcript_retention_days"),
-        ),
+    if (!owner || submitting.current || !edited) return;
+    submitting.current = true;
+    update.mutate(read(event.currentTarget), {
+      onSuccess: () => setEdited(false),
+      onSettled: () => {
+        submitting.current = false;
       },
-      { onSuccess: () => setEdited(false) },
-    );
+    });
   }
 
   return (
     <form
       className="portal-form"
       onSubmit={submit}
-      onChange={() => setEdited(true)}
+      onChange={(event) => {
+        const next = read(event.currentTarget);
+        setEdited(
+          (Object.keys(next) as (keyof typeof next)[]).some(
+            (key) => next[key] !== business[key],
+          ),
+        );
+      }}
     >
-      <div className="portal-form-grid">
-        <PortalField label="Receptionist name">
+      <fieldset className="portal-form" disabled={update.isPending}>
+        <div className="portal-form-grid">
+          <PortalField label="Receptionist name">
+            <Input
+              name="receptionist_name"
+              required
+              maxLength={80}
+              defaultValue={business.receptionist_name}
+              readOnly={!owner}
+            />
+          </PortalField>
+          <PortalField label="Fallback phone">
+            <Input
+              name="fallback_phone"
+              type="tel"
+              maxLength={40}
+              defaultValue={business.fallback_phone ?? ""}
+              readOnly={!owner}
+            />
+          </PortalField>
+        </div>
+        <PortalField label="Greeting">
+          <Textarea
+            name="greeting"
+            defaultValue={business.greeting}
+            readOnly={!owner}
+          />
+        </PortalField>
+        <PortalField label="Business policies">
+          <Textarea
+            name="policies"
+            defaultValue={business.policies}
+            readOnly={!owner}
+          />
+        </PortalField>
+        <PortalField label="Transcript retention preference (days)">
           <Input
-            name="receptionist_name"
+            name="transcript_retention_days"
+            type="number"
             required
-            maxLength={80}
-            defaultValue={business.receptionist_name}
+            min={1}
+            max={3650}
+            defaultValue={business.transcript_retention_days}
             readOnly={!owner}
           />
         </PortalField>
-        <PortalField label="Fallback phone">
-          <Input
-            name="fallback_phone"
-            type="tel"
-            maxLength={40}
-            defaultValue={business.fallback_phone ?? ""}
-            readOnly={!owner}
-          />
-        </PortalField>
-      </div>
-      <PortalField label="Greeting">
-        <Textarea
-          name="greeting"
-          defaultValue={business.greeting}
-          readOnly={!owner}
-        />
-      </PortalField>
-      <PortalField label="Business policies">
-        <Textarea
-          name="policies"
-          defaultValue={business.policies}
-          readOnly={!owner}
-        />
-      </PortalField>
-      <PortalField label="Transcript retention preference (days)">
-        <Input
-          name="transcript_retention_days"
-          type="number"
-          required
-          min={1}
-          max={3650}
-          defaultValue={business.transcript_retention_days}
-          readOnly={!owner}
-        />
-      </PortalField>
-      <p className="muted portal-caption">
-        The retention preference is a saved setting. This screen cannot verify
-        retention enforcement.
-      </p>
+        <p className="muted portal-caption">
+          The retention preference is a saved setting. This screen cannot verify
+          retention enforcement.
+        </p>
+      </fieldset>
       {owner && (
         <>
-          <FormFeedback
+          <Feedback
+            saved
             error={update.error}
-            saved={update.isSuccess && !edited}
+            success={
+              update.isSuccess && !edited
+                ? "Your receptionist settings have been updated successfully."
+                : undefined
+            }
           />
           <div className="portal-inline">
-            <Button type="submit" loading={update.isPending} disabled={!edited}>
-              Save receptionist settings
-            </Button>
+            <FormActions busy={update.isPending} dirty={edited} />
             {edited && <Badge tone="warning">Unsaved changes</Badge>}
           </div>
         </>
@@ -292,15 +321,23 @@ function HoursForm({ business }: { business: Business }) {
   const [holidays, setHolidays] = useState(business.holidays ?? []);
   const [holiday, setHoliday] = useState("");
   const [error, setError] = useState<unknown>();
-  const [edited, setEdited] = useState(false);
+  const [baseline, setBaseline] = useState({
+    hours: business.hours ?? {},
+    holidays: business.holidays ?? [],
+  });
+  const edited =
+    weekdays.some(
+      (day) => String(hours[day] ?? "") !== String(baseline.hours[day] ?? ""),
+    ) || String(holidays) !== String(baseline.holidays);
+  const submitting = useRef(false);
+  useUnsavedChanges(owner && (edited || Boolean(holiday)));
   const change = (day: keyof Hours, range: [string, string] | undefined) => {
     setHours((previous) => ({ ...previous, [day]: range }));
-    setEdited(true);
   };
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!owner || update.isPending) return;
+    if (!owner || submitting.current || !edited) return;
     setError(undefined);
     const invalid = weekdays.find((day) => {
       const range = hours[day];
@@ -315,13 +352,33 @@ function HoursForm({ business }: { business: Business }) {
       );
       return;
     }
-    update.mutate({ hours, holidays }, { onSuccess: () => setEdited(false) });
+    submitting.current = true;
+    update.mutate(
+      { hours, holidays },
+      {
+        onSuccess: () => {
+          setBaseline({ hours, holidays });
+          setHoliday("");
+        },
+        onSettled: () => {
+          submitting.current = false;
+        },
+      },
+    );
   }
 
   return (
     <form className="portal-form" onSubmit={submit}>
-      <fieldset className="portal-week">
+      <fieldset className="portal-week" disabled={update.isPending}>
         <legend>Weekly operating hours</legend>
+        <div
+          className="portal-hours-row portal-hours-labels"
+          aria-hidden="true"
+        >
+          <span>Day</span>
+          <span>Opening time</span>
+          <span>Closing time</span>
+        </div>
         {weekdays.map((day, index) => {
           const range = hours[day];
           return (
@@ -370,10 +427,10 @@ function HoursForm({ business }: { business: Business }) {
           );
         })}
       </fieldset>
-      <fieldset className="portal-stack">
+      <fieldset className="portal-stack" disabled={update.isPending}>
         <legend>Holidays</legend>
         {owner && (
-          <div className="portal-inline">
+          <div className="portal-inline portal-holiday-add">
             <PortalField label="Holiday date">
               <Input
                 type="date"
@@ -386,7 +443,6 @@ function HoursForm({ business }: { business: Business }) {
               disabled={!holiday || holidays.includes(holiday)}
               onClick={() => {
                 setHolidays((previous) => [...previous, holiday].sort());
-                setEdited(true);
                 setHoliday("");
               }}
             >
@@ -404,7 +460,6 @@ function HoursForm({ business }: { business: Business }) {
                     variant="ghost"
                     aria-label={`Remove holiday ${date}`}
                     onClick={() => {
-                      setEdited(true);
                       setHolidays((previous) =>
                         previous.filter((item) => item !== date),
                       );
@@ -422,16 +477,16 @@ function HoursForm({ business }: { business: Business }) {
       </fieldset>
       {owner && (
         <>
-          <FormFeedback
+          <Feedback
+            saved
             error={error ?? update.error}
-            saved={update.isSuccess && !edited && !error}
+            success={
+              update.isSuccess && !edited && !error
+                ? "Your business hours and holidays have been updated successfully."
+                : undefined
+            }
           />
-          <div className="portal-inline">
-            <Button type="submit" loading={update.isPending} disabled={!edited}>
-              Save hours and holidays
-            </Button>
-            {edited && <Badge tone="warning">Unsaved changes</Badge>}
-          </div>
+          <FormActions busy={update.isPending} dirty={edited} sticky />
         </>
       )}
     </form>

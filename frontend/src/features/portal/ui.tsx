@@ -1,17 +1,21 @@
-import { AlertCircle, Check, Inbox } from "lucide-react";
-import { useEffect } from "react";
+import { AlertCircle, ArrowLeft, Check, Inbox } from "lucide-react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { Button, Card, Spinner } from "@/components/ui/fields";
 import { normalizeApiError } from "@/services/api/errors";
+import { usePopup } from "@/components/ui/popups";
+import { BackButton, useWorkspaceBack } from "@/routes/workspace-navigation";
 
 export function PortalHeading({
   title,
   summary,
   children,
+  onBack,
 }: {
   title: string;
   summary?: string;
   children?: ReactNode;
+  onBack?: () => void;
 }) {
   useEffect(() => {
     document.title = `${title} | VOXORA`;
@@ -22,6 +26,7 @@ export function PortalHeading({
   return (
     <header className="portal-heading">
       <div>
+        <BackButton onBack={onBack} />
         <h1>{title}</h1>
         {summary && <p>{summary}</p>}
       </div>
@@ -117,10 +122,53 @@ export function Load({
 export function Feedback({
   error,
   success,
+  saved = false,
+  inline = false,
+  onBack,
 }: {
   error?: unknown;
   success?: string;
+  saved?: boolean;
+  inline?: boolean;
+  onBack?: () => void;
 }) {
+  const show = usePopup();
+  const { back, available } = useWorkspaceBack();
+  const seen = useRef<unknown>(undefined);
+  useEffect(() => {
+    if (inline) return;
+    const key = error ?? success;
+    if (key === seen.current) return;
+    seen.current = key;
+    if (error) {
+      const issue = normalizeApiError(error);
+      if (issue.code === "cancelled") return;
+      show({
+        tone: "error",
+        title: saved
+          ? "Unable to save changes"
+          : "Action could not be completed",
+        description: issue.message,
+        primary: { label: "Close" },
+      });
+    } else if (success) {
+      show({
+        tone: "success",
+        title: saved ? "Changes saved!" : success,
+        description: saved ? success : "The operation completed successfully.",
+        primary: { label: "Done" },
+        secondary:
+          saved && (available || onBack)
+            ? {
+                label: "Back",
+                icon: <ArrowLeft size={16} aria-hidden />,
+                run: onBack ?? back,
+              }
+            : undefined,
+      });
+    }
+  }, [available, back, error, inline, onBack, saved, show, success]);
+  if (!inline) return null;
   if (error)
     return (
       <div className="portal-feedback portal-feedback--error" role="alert">

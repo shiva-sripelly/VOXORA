@@ -21,6 +21,7 @@ import {
 } from "@/features/portal/ui";
 import type { ApiClient } from "@/services/api/client";
 import { ApiError } from "@/services/api/errors";
+import { BackButton, useUnsavedChanges } from "@/routes/workspace-navigation";
 import "./knowledge.css";
 
 const formats = [".txt", ".md", ".csv", ".pdf", ".docx"];
@@ -78,6 +79,7 @@ function uploadDocument(
 
 function UploadBox({ limit = uploadLimit }: { limit?: number }) {
   const [file, setFile] = useState<File>();
+  useUnsavedChanges(Boolean(file));
   const [error, setError] = useState<string>();
   const [progress, setProgress] = useState<number>();
   const [dragging, setDragging] = useState(false);
@@ -167,14 +169,18 @@ function UploadBox({ limit = uploadLimit }: { limit?: number }) {
             )}
           </div>
         )}
-        <Button
-          onClick={() => void submit()}
-          loading={upload.isPending}
-          disabled={!file}
-        >
-          Upload document
-        </Button>
+        <div className="form-actions">
+          <BackButton />
+          <Button
+            onClick={() => void submit()}
+            loading={upload.isPending}
+            disabled={!file}
+          >
+            Upload document
+          </Button>
+        </div>
         <Feedback
+          saved
           error={error ? new ApiError("unexpected", error) : upload.error}
           success={
             upload.isSuccess ? "Document uploaded and processed." : undefined
@@ -365,20 +371,24 @@ function Documents() {
           }}
           title="Delete knowledge document?"
           description="This removes the document and its indexed text from this business."
+          tone="error"
+          dismissible={!busy}
         >
           {selected && (
             <div className="portal-stack knowledge-delete">
               <strong>{selected.title}</strong>
-              <Feedback error={remove.error} />
+              <Feedback inline error={remove.error} />
               <div className="portal-inline portal-actions">
                 <Button
                   variant="secondary"
+                  data-safe-action
                   disabled={busy}
                   onClick={() => setSelected(undefined)}
                 >
                   Keep document
                 </Button>
                 <Button
+                  className="popup-danger"
                   loading={remove.isPending}
                   onClick={() => void perform("delete", selected.id)}
                 >

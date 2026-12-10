@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { Badge, Button } from "@/components/ui/fields";
 import type { ApiClient } from "@/services/api/client";
+import { BackButton } from "@/routes/workspace-navigation";
 import {
   portalReads,
   usePortalMutation,
@@ -69,6 +70,7 @@ export function Escalations() {
           <Load queries={[detail]}>
             {item && (
               <div className="portal-stack">
+                <BackButton onBack={() => setSelected(undefined)} />
                 <strong>{item.reason}</strong>
                 <p className="muted">
                   {new Date(item.created_at).toLocaleString()}
@@ -128,7 +130,15 @@ export function Escalations() {
                 )}
                 <Feedback
                   error={change.error}
-                  success={change.isSuccess ? "Escalation updated." : undefined}
+                  success={
+                    change.isSuccess
+                      ? change.variables?.change.status === "resolved"
+                        ? "Escalation resolved."
+                        : change.variables?.change.status === "open"
+                          ? "Escalation reopened."
+                          : "Escalation assignment updated."
+                      : undefined
+                  }
                 />
               </div>
             )}

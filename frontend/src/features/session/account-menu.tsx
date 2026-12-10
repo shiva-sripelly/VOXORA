@@ -1,52 +1,83 @@
 import { useRef, useState } from "react";
 import { LogOut, Shield, UserRound } from "lucide-react";
-import { Button } from "@/components/ui/fields";
-import { Dialog, Dropdown, DropdownItem } from "@/components/ui/overlays";
+import { Dropdown, DropdownItem } from "@/components/ui/overlays";
+import { ActionPopup } from "@/components/ui/popups";
 import { normalizeApiError } from "@/services/api/errors";
 import { useSession } from "./use-session";
 
-export function AccountMenu() {
+export function LogoutConfirmation({
+  everywhere,
+  close,
+  returnFocus,
+}: {
+  everywhere?: boolean;
+  close: () => void;
+  returnFocus?: () => HTMLElement | null;
+}) {
   const { session } = useSession();
-  const trigger = useRef<HTMLButtonElement>(null);
   const submitting = useRef(false);
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [localError, setLocalError] = useState("");
-
-  async function signOutCurrent() {
-    if (submitting.current) return;
-    submitting.current = true;
-    setLocalError("");
-    try {
-      await session.signOutCurrent();
-    } catch {
-      setLocalError("VOXORA could not confirm sign-out. Try again.");
-    } finally {
-      submitting.current = false;
-    }
-  }
-
-  async function revoke() {
+  const [failed, setFailed] = useState(false);
+  async function submit() {
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
-    setError("");
+    setFailed(false);
     try {
-      await session.signOutEverywhere();
+      if (everywhere) await session.signOutEverywhere();
+      else await session.signOutCurrent();
+      close();
     } catch (failure) {
-      const normalized = normalizeApiError(failure);
-      if (normalized.code !== "cancelled") {
-        setError(
-          "VOXORA could not confirm sign-out everywhere. You can still sign out of this browser.",
-        );
-      }
+      if (normalizeApiError(failure).code === "cancelled") close();
+      else setFailed(true);
     } finally {
       submitting.current = false;
       setBusy(false);
     }
   }
+  return (
+    <ActionPopup
+      close={close}
+      returnFocus={returnFocus}
+      popup={
+        failed
+          ? {
+              tone: "error",
+              title: "Could not confirm logout",
+              description:
+                "VOXORA could not confirm that your session ended. Try signing out again.",
+              secondary: { label: "Close" },
+              primary: {
+                label: "Try again",
+                stayOpen: true,
+                run: () => void submit(),
+              },
+              busy,
+            }
+          : {
+              tone: "warning",
+              title: everywhere ? "Sign out everywhere?" : "Confirm logout",
+              description: everywhere
+                ? "This invalidates existing VOXORA sessions on all devices, including this browser."
+                : "Are you sure you want to log out of your VOXORA account?",
+              icon: everywhere ? <Shield /> : <LogOut />,
+              secondary: { label: "Cancel" },
+              primary: {
+                label: everywhere ? "Sign out everywhere" : "Logout",
+                icon: <LogOut size={16} aria-hidden />,
+                stayOpen: true,
+                run: () => void submit(),
+              },
+              busy,
+            }
+      }
+    />
+  );
+}
 
+export function AccountMenu() {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [mode, setMode] = useState<"current" | "everywhere">();
   return (
     <>
       <Dropdown
@@ -61,62 +92,26 @@ export function AccountMenu() {
           </button>
         }
       >
-        <DropdownItem
-          className="menu-item"
-          onSelect={() => void signOutCurrent()}
-        >
+        <DropdownItem className="menu-item" onSelect={() => setMode("current")}>
           <LogOut size={16} aria-hidden /> Sign out
         </DropdownItem>
         <DropdownItem
           className="menu-item"
-          onSelect={() => {
-            setError("");
-            setOpen(true);
-          }}
+          onSelect={() => setMode("everywhere")}
         >
           <Shield size={16} aria-hidden /> Sign out everywhere
         </DropdownItem>
       </Dropdown>
-      {localError && (
-        <p role="alert" className="workspace-error">
-          {localError}
-        </p>
+      {mode && (
+        <LogoutConfirmation
+          everywhere={mode === "everywhere"}
+          returnFocus={() => trigger.current}
+          close={() => {
+            setMode(undefined);
+            trigger.current?.focus();
+          }}
+        />
       )}
-      <Dialog
-        title="Sign out everywhere?"
-        description="This invalidates existing VOXORA sessions on all devices, including this browser."
-        open={open}
-        onOpenChange={(value) => {
-          if (!submitting.current) setOpen(value);
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          trigger.current?.focus();
-        }}
-      >
-        {error && (
-          <p className="workspace-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="logout-actions">
-          {error && (
-            <Button variant="ghost" onClick={() => void signOutCurrent()}>
-              Sign out of this browser
-            </Button>
-          )}
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={() => setOpen(false)}
-          >
-            Cancel
-          </Button>
-          <Button loading={busy} onClick={() => void revoke()}>
-            Sign out everywhere
-          </Button>
-        </div>
-      </Dialog>
     </>
   );
 }

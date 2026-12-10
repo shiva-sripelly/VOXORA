@@ -134,6 +134,10 @@ export function AppRoutes() {
           <Route element={<GuestOnly />}>
             <Route path="login" element={<Auth key="login" kind="login" />} />
             <Route
+              path="admin/login"
+              element={<Auth key="admin-login" kind="admin-login" />}
+            />
+            <Route
               path="register"
               element={<Auth key="register" kind="register" />}
             />

@@ -9,7 +9,7 @@ export type RegisterInput = LoginInput & {
   timezone: string;
 };
 export type AuthRequest =
-  | { kind: "login"; data: LoginInput }
+  | { kind: "login" | "admin-login"; data: LoginInput }
   | { kind: "register"; data: RegisterInput };
 
 const tokenResponse = z.object({ token: z.string().min(1) });
@@ -22,8 +22,10 @@ export async function requestSession(
   request: AuthRequest,
   signal: AbortSignal,
 ) {
-  if (request.kind === "login") {
-    const data = await api.request<unknown, LoginInput>("/auth/login", {
+  if (request.kind !== "register") {
+    const path =
+      request.kind === "admin-login" ? "/auth/admin/login" : "/auth/login";
+    const data = await api.request<unknown, LoginInput>(path, {
       method: "POST",
       data: request.data,
       signal,

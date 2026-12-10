@@ -74,9 +74,13 @@ test("direct protected navigation demands a resolved identity", async ({
   });
   for (const path of ["/app", "/admin"]) {
     await page.goto(path);
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(
+      path === "/admin" ? /\/admin\/login$/ : /\/login$/,
+    );
     await expect(
-      page.getByRole("heading", { name: "Sign in to VOXORA" }),
+      page.getByRole("heading", {
+        name: path === "/admin" ? "Admin login" : "Sign in to VOXORA",
+      }),
     ).toBeVisible();
     await expect(page.getByRole("heading", { name: /workspace/i })).toHaveCount(
       0,
