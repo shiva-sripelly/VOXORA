@@ -22,6 +22,10 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class SessionLogoutIn(BaseModel):
+    session_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
 class BusinessUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     industry: str | None = Field(default=None, min_length=1, max_length=100)

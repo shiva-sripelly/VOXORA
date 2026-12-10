@@ -1,6 +1,10 @@
 from contextlib import asynccontextmanager
+import json
+import logging
+from time import perf_counter
+from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -8,11 +12,20 @@ from .config import settings, validate_security_settings
 from .db import Base, engine, get_db
 from .deps import check_redis_health
 from .routers.api import router, webhook_router
+from .routers.escalations import router as escalations_router
+from .routers.operations import router as operations_router
+from .routers.voice import router as voice_router, worker as voice_worker_router
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     validate_security_settings(settings)
+    operational = logging.getLogger("voxora")
+    operational.setLevel(logging.INFO)
+    if not operational.hasHandlers():
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        operational.addHandler(handler)
     if (
         settings.app_env == "development"
         and settings.auto_create_tables
@@ -25,6 +38,35 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="AI Voice Receptionist API", version="0.1.0", lifespan=lifespan)
 app.include_router(router, prefix="/api")
 app.include_router(webhook_router, prefix="/api")
+app.include_router(voice_router, prefix="/api")
+app.include_router(voice_worker_router, prefix="/api")
+app.include_router(escalations_router, prefix="/api")
+app.include_router(operations_router, prefix="/api")
+
+request_log = logging.getLogger("voxora.requests")
+
+
+@app.middleware("http")
+async def request_metrics(request: Request, call_next):
+    correlation = uuid4().hex
+    request.state.correlation_id = correlation
+    started = perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers["X-Request-ID"] = correlation
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        if request.url.path.startswith("/api"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+    finally:
+        route = request.scope.get("route")
+        path = getattr(route, "path", "unmatched")
+        request_log.info(json.dumps({
+            "event": "http_request", "request_id": correlation, "method": request.method,
+            "route": path, "status": status, "latency_ms": round((perf_counter() - started) * 1000, 1),
+        }))
 
 
 @app.get("/health")

@@ -217,6 +217,14 @@ def current_user(cred: HTTPAuthorizationCredentials | None = Depends(bearer), db
     user = db.get(User, user_id)
     if not user or user.token_version != token_version:
         raise HTTPException(401, "Session revoked")
+    sid = claims.get("sid")
+    if sid is not None:
+        from .models import RefreshSession
+        from .services.sessions import now, utc
+        family = db.get(RefreshSession, sid) if isinstance(sid, str) and len(sid) == 32 else None
+        if (not family or family.user_id != user.id or family.token_version != token_version
+                or family.revoked_at is not None or utc(family.expires_at) <= now()):
+            raise HTTPException(401, "Session revoked")
     return user
 
 

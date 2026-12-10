@@ -1,7 +1,7 @@
-import os, pathlib
+import os, pathlib, tempfile
 
-DB = pathlib.Path(__file__).parent / "test.db"
-DB.unlink(missing_ok=True)
+TEST_DIRECTORY = tempfile.TemporaryDirectory(prefix="voxora-pytest-")
+DB = pathlib.Path(TEST_DIRECTORY.name) / "isolated.sqlite"
 os.environ.update(
     DATABASE_URL=f"sqlite:///{DB}",
     JWT_SECRET="test-secret-test-secret-test-secret",
@@ -9,6 +9,12 @@ os.environ.update(
     AUTH_RATE_LIMIT_PER_MINUTE="100000",
     WEBHOOK_RATE_LIMIT_PER_MINUTE="100000",
     TWILIO_AUTH_TOKEN="",
+    REDIS_URL=" ",
+    GEMINI_API_KEY="",
+    LLM_API_KEY="",
+    EMBEDDING_API_KEY="",
+    KNOWLEDGE_RETRIEVAL_MODE="lexical",
+    LLM_FALLBACK_TO_RULES="true",
 )
 
 import itertools
@@ -23,6 +29,13 @@ from app.deps import _local_limiter
 from app.main import app
 
 _n = itertools.count()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def dispose_test_database():
+    yield
+    engine.dispose()
+    TEST_DIRECTORY.cleanup()
 
 
 @pytest.fixture(autouse=True)

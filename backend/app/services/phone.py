@@ -31,6 +31,15 @@ def normalize_e164(raw: str) -> str:
     return cleaned
 
 
+def voice_caller_hash(business_id: int, raw: str) -> str | None:
+    try:
+        number = normalize_e164(raw)
+    except PhoneValidationError:
+        return None
+    return hmac.new(settings.voice_worker_secret.encode(), f"caller:{business_id}:{number}".encode(),
+                    hashlib.sha256).hexdigest()
+
+
 def generate_otp() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 

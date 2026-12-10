@@ -1,0 +1,5 @@
+livekit-agents[deepgram,silero]==1.9.1
+livekit-plugins-deepgram==1.9.1
+livekit-plugins-silero==1.9.1
+httpx>=0.27,<1
+python-dotenv>=1,<2

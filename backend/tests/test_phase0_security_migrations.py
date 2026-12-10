@@ -484,7 +484,9 @@ def test_alembic_upgrade_downgrade_sqlite_and_legacy_cleanup():
 
 
 def test_postgres_migrations_and_overlapping_intervals_if_available():
-    pg_admin = os.environ.get("TEST_POSTGRES_ADMIN_URL", "postgresql://postgres:root@localhost:5432/postgres")
+    pg_admin = os.environ.get("TEST_POSTGRES_ADMIN_URL")
+    if not pg_admin:
+        pytest.skip("Set TEST_POSTGRES_ADMIN_URL to an isolated disposable PostgreSQL server")
     try:
         import psycopg
         with psycopg.connect(pg_admin, connect_timeout=2, autocommit=True) as con:
@@ -599,7 +601,9 @@ def test_postgres_migrations_and_overlapping_intervals_if_available():
 
 
 def test_postgres_legacy_create_all_migration_if_available():
-    pg_admin = os.environ.get("TEST_POSTGRES_ADMIN_URL", "postgresql://postgres:root@localhost:5432/postgres")
+    pg_admin = os.environ.get("TEST_POSTGRES_ADMIN_URL")
+    if not pg_admin:
+        pytest.skip("Set TEST_POSTGRES_ADMIN_URL to an isolated disposable PostgreSQL server")
     try:
         import psycopg
         with psycopg.connect(pg_admin, connect_timeout=2, autocommit=True) as con:

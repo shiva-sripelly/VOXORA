@@ -4,6 +4,7 @@ from __future__ import annotations
 import enum
 from datetime import datetime, timezone
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -61,6 +62,25 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class RefreshSession(Base):
+    __tablename__ = "refresh_sessions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_version: Mapped[int] = mapped_column(Integer)
+    proof_hash: Mapped[str] = mapped_column(String(64))
+    active_hash: Mapped[str] = mapped_column(String(64))
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RefreshReceipt(Base):
+    __tablename__ = "refresh_receipts"
+    session_id: Mapped[str] = mapped_column(ForeignKey("refresh_sessions.id", ondelete="CASCADE"), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    consumed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Service(Base):
     __tablename__ = "services"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -99,6 +119,7 @@ class Lead(Base):
     source: Mapped[str] = mapped_column(String(50), default="call")
     summary: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    call_id: Mapped[int | None] = mapped_column(ForeignKey("calls.id", ondelete="SET NULL"), index=True)
 
 
 class Appointment(Base):
@@ -133,11 +154,18 @@ class KnowledgeDoc(Base):
 
 class KnowledgeChunk(Base):
     __tablename__ = "knowledge_chunks"
+    __table_args__ = (Index("ix_knowledge_semantic_profile", "business_id", "semantic_provider", "semantic_model", "semantic_dimensions"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
-    doc_id: Mapped[int] = mapped_column(ForeignKey("knowledge_docs.id", ondelete="CASCADE"))
+    doc_id: Mapped[int] = mapped_column(ForeignKey("knowledge_docs.id", ondelete="CASCADE"), index=True)
     text: Mapped[str] = mapped_column(Text)
-    embedding: Mapped[list] = mapped_column(JSON)  # swap for pgvector Vector(n) on Postgres
+    embedding: Mapped[list] = mapped_column(JSON)
+    semantic_embedding: Mapped[list[float] | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(Vector(), "postgresql")
+    )
+    semantic_provider: Mapped[str | None] = mapped_column(String(32))
+    semantic_model: Mapped[str | None] = mapped_column(String(128))
+    semantic_dimensions: Mapped[int | None] = mapped_column(Integer)
 
 
 class Call(Base):
@@ -151,8 +179,27 @@ class Call(Base):
     outcome: Mapped[str | None] = mapped_column(String(40))
     duration_s: Mapped[int] = mapped_column(Integer, default=0)
     transcript: Mapped[list] = mapped_column(JSON, default=list)
+    session_state: Mapped[dict] = mapped_column(JSON, default=dict)
     summary: Mapped[str] = mapped_column(Text, default="")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    voice_source: Mapped[str | None] = mapped_column(String(16))
+    voice_ticket_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    voice_room: Mapped[str | None] = mapped_column(String(160), unique=True)
+    voice_participant: Mapped[str | None] = mapped_column(String(160))
+    voice_job: Mapped[str | None] = mapped_column(String(160))
+    voice_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    voice_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voice_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voice_failure: Mapped[str | None] = mapped_column(String(40))
+    voice_utterance: Mapped[int | None] = mapped_column(Integer)
+    voice_reply: Mapped[str | None] = mapped_column(Text)
+
+
+class VoiceTurn(Base):
+    __tablename__ = "voice_turns"
+    call_id: Mapped[int] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
+    utterance_hash: Mapped[str] = mapped_column(String(64))
 
 
 class UnansweredQuestion(Base):
@@ -171,6 +218,20 @@ class Escalation(Base):
     reason: Mapped[str] = mapped_column(Text)
     context: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Handoff(Base):
+    __tablename__ = "handoffs"
+    call_id: Mapped[int] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"), primary_key=True)
+    escalation_id: Mapped[int] = mapped_column(ForeignKey("escalations.id", ondelete="CASCADE"), unique=True)
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str | None] = mapped_column(String(30))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AuditLog(Base):

@@ -1,0 +1,40 @@
+{
+	admin off
+}
+
+:8088 {
+	handle /caddy-health {
+		respond "ok" 200
+	}
+}
+
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# Block internal worker-only callbacks at the public edge.
+	handle /api/internal/* {
+		respond 404
+	}
+
+	# Forward API and health probes to FastAPI before the SPA fallback.
+	@backend path /api /api/* /health /health/ready
+	handle @backend {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy frontend:8080
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; connect-src 'self' {$CSP_CONNECT_EXTRA:wss: https:}; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+		-Server
+	}
+
+	@https expression `{scheme} == "https"`
+	header @https Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}
