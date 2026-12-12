@@ -40,8 +40,8 @@
   grid-template-columns: minmax(0, 1.07fr) minmax(0, 0.93fr);
   align-items: center;
   gap: clamp(2rem, 6vw, 5.25rem);
-  min-height: min(39rem, calc(100svh - 4.5rem));
-  padding-block: clamp(3rem, 8vw, 6.25rem);
+  min-height: min(39rem, calc(100dvh - 4.5rem));
+  padding-block: clamp(2.5rem, min(8vw, 10dvh), 6.25rem);
 }
 .marketing-kicker {
   display: inline-flex;
@@ -519,6 +519,13 @@
   gap: 1rem 1.35rem;
 }
 
+@media (max-height: 44rem) {
+  .header-inner {
+    min-height: 3.65rem;
+    padding-block: 0.3rem;
+  }
+}
+
 @media (max-width: 56rem) {
   .section-navigation {
     display: none;
@@ -598,5 +605,14 @@
   }
   .studio-preview-body {
     padding: 0.85rem;
+  }
+}
+@media (max-width: 22rem) {
+  .public-header .page-container {
+    width: calc(100% - 1.25rem);
+  }
+  .public-header-inner,
+  .public-header .header-actions {
+    flex-wrap: wrap;
   }
 }

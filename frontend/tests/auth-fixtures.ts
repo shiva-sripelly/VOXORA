@@ -51,7 +51,9 @@ export function identityAdapter(identity: Identity): AxiosAdapter {
   return async (config) => {
     const fixture = dashboardFixture(config);
     if (fixture) return fixture;
-    if (config.url !== "/auth/me")
+    if (
+      config.url !== (identity.role === "admin" ? "/admin/auth/me" : "/auth/me")
+    )
       throw new Error("Unexpected request in test");
     return response(config, identity);
   };

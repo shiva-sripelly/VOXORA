@@ -85,6 +85,37 @@ export function ActionPopup({
       description={popup.description}
       tone={popup.tone}
       icon={popup.icon}
+      actions={
+        <div
+          className={`popup-actions${popup.secondary ? " popup-actions--paired" : ""}`}
+        >
+          {popup.secondary && (
+            <Button
+              ref={secondary}
+              variant="secondary"
+              disabled={popup.busy}
+              onClick={() => finish(popup.secondary?.run)}
+            >
+              {popup.secondary.icon}
+              {popup.secondary.label}
+            </Button>
+          )}
+          <Button
+            className={
+              popup.primary.destructive ? "popup-danger" : "popup-primary"
+            }
+            loading={popup.busy}
+            onClick={() =>
+              popup.primary.stayOpen
+                ? popup.primary.run?.()
+                : finish(popup.primary.run)
+            }
+          >
+            {popup.primary.icon}
+            {popup.primary.label}
+          </Button>
+        </div>
+      }
       dismissible={!popup.busy}
       onOpenChange={(open) => {
         if (!open) finish(popup.dismiss);
@@ -123,35 +154,6 @@ export function ActionPopup({
           {popup.error}
         </p>
       )}
-      <div
-        className={`popup-actions${popup.secondary ? " popup-actions--paired" : ""}`}
-      >
-        {popup.secondary && (
-          <Button
-            ref={secondary}
-            variant="secondary"
-            disabled={popup.busy}
-            onClick={() => finish(popup.secondary?.run)}
-          >
-            {popup.secondary.icon}
-            {popup.secondary.label}
-          </Button>
-        )}
-        <Button
-          className={
-            popup.primary.destructive ? "popup-danger" : "popup-primary"
-          }
-          loading={popup.busy}
-          onClick={() =>
-            popup.primary.stayOpen
-              ? popup.primary.run?.()
-              : finish(popup.primary.run)
-          }
-        >
-          {popup.primary.icon}
-          {popup.primary.label}
-        </Button>
-      </div>
     </Dialog>
   );
 }

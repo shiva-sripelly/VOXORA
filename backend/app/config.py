@@ -1,7 +1,8 @@
+from hashlib import sha256
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from urllib.parse import urlsplit
 
 
 INSECURE_JWT_SECRETS = {
@@ -12,6 +13,8 @@ INSECURE_JWT_SECRETS = {
 }
 
 MIN_JWT_SECRET_BYTES = 32
+# Reject the signing value published in the security regression fixture.
+PUBLISHED_JWT_SECRET_DIGEST = "9f186e5ee5679f9b17b52638e50da64b037874d7f4caaf90ec695bf87e88f96d"
 
 
 class Settings(BaseSettings):
@@ -201,6 +204,7 @@ def validate_security_settings(
     if (
         secret in INSECURE_JWT_SECRETS
         or len(secret.encode("utf-8")) < MIN_JWT_SECRET_BYTES
+        or sha256(secret.encode("utf-8")).hexdigest() == PUBLISHED_JWT_SECRET_DIGEST
     ):
         raise RuntimeError(
             f"Insecure JWT_SECRET: must be a strong "

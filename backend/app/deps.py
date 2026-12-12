@@ -6,12 +6,12 @@ from collections import OrderedDict, deque
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import get_db
-from .models import AuditLog, Role, User
+from .models import Admin, AdminRefreshSession, AuditLog, RefreshSession, Role, User
 from .security import decode_token
 
 try:
@@ -199,32 +199,51 @@ def rate_limit_webhook(request: Request, key_suffix: str) -> None:
     check_rate_limit("webhook", key_suffix, settings.webhook_rate_limit_per_minute, "fail_open")
 
 
-def current_user(cred: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
+def principal_claims(cred: HTTPAuthorizationCredentials | None, principal: str) -> tuple[int, int, str | None, bool]:
     if not cred:
         raise HTTPException(401, "Not authenticated")
     try:
         claims = decode_token(cred.credentials)
-        sub_raw = claims.get("sub")
-        tv_raw = claims.get("tv")
-        if isinstance(sub_raw, bool) or isinstance(tv_raw, bool):
-            raise ValueError("Invalid claim type")
-        user_id = int(sub_raw)
-        token_version = int(tv_raw)
-        if user_id <= 0 or token_version < 0:
-            raise ValueError("Invalid claim range")
     except Exception:
         raise HTTPException(401, "Invalid token")
-    user = db.get(User, user_id)
-    if not user or user.token_version != token_version:
-        raise HTTPException(401, "Session revoked")
+    # Legacy numeric subjects are accepted only in the tenant namespace.
+    # Migrated user IDs are retired from users and cannot authenticate here.
+    kind = claims.get("principal_type", "user")
+    if kind != principal:
+        raise HTTPException(403, "Invalid authentication context")
+    subject = claims["sub"]
+    if principal == "admin":
+        if not subject.startswith("admin:"):
+            raise HTTPException(401, "Invalid token")
+        subject = subject.removeprefix("admin:")
+    version = claims["tv"]
     sid = claims.get("sid")
+    if (not subject.isascii() or not subject.isdecimal() or len(subject) > 10
+            or not 0 < int(subject) <= 2147483647 or type(version) is not int or version < 0
+            or (sid is not None and (not isinstance(sid, str) or len(sid) != 32))
+            or (principal == "admin" and sid is None)):
+        raise HTTPException(401, "Invalid token")
+    return int(subject), version, sid, "principal_type" not in claims
+
+
+def check_family(family, owner_id: int | None, principal_id: int, token_version: int) -> None:
+    from .services.sessions import now, utc
+
+    if (not family or owner_id != principal_id or family.token_version != token_version
+            or family.revoked_at is not None or utc(family.expires_at) <= now()):
+        raise HTTPException(401, "Session revoked")
+
+
+def current_user(cred: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
+    user_id, token_version, sid, legacy = principal_claims(cred, "user")
+    user = db.get(User, user_id)
+    if not user or user.role not in (Role.owner.value, Role.employee.value) or user.token_version != token_version:
+        raise HTTPException(401, "Session revoked")
+    if legacy and db.scalar(select(Admin.id).where(Admin.legacy_user_id == user_id)) is not None:
+        raise HTTPException(401, "Session revoked")
     if sid is not None:
-        from .models import RefreshSession
-        from .services.sessions import now, utc
-        family = db.get(RefreshSession, sid) if isinstance(sid, str) and len(sid) == 32 else None
-        if (not family or family.user_id != user.id or family.token_version != token_version
-                or family.revoked_at is not None or utc(family.expires_at) <= now()):
-            raise HTTPException(401, "Session revoked")
+        family = db.get(RefreshSession, sid)
+        check_family(family, getattr(family, "user_id", None), user.id, token_version)
     return user
 
 
@@ -242,11 +261,25 @@ def require_roles(*roles: Role):
     return dep
 
 
-def require_admin(user: User = Depends(current_user)) -> User:
-    if user.role != Role.admin.value:
-        raise HTTPException(403, "Admin only")
-    return user
+def get_current_admin(cred: HTTPAuthorizationCredentials | None = Depends(bearer),
+                      db: Session = Depends(get_db)) -> Admin:
+    admin_id, version, sid, _ = principal_claims(cred, "admin")
+    admin = db.get(Admin, admin_id)
+    if not admin or not admin.is_active or admin.token_version != version:
+        raise HTTPException(401, "Session revoked")
+    family = db.get(AdminRefreshSession, sid)
+    check_family(family, getattr(family, "admin_id", None), admin.id, version)
+    return admin
 
 
-def audit(db: Session, user: User | None, action: str, **detail) -> None:
-    db.add(AuditLog(business_id=getattr(user, "business_id", None), user_id=getattr(user, "id", None), action=action, detail=detail))
+require_admin = get_current_admin
+
+
+def audit(db: Session, actor: User | Admin | None, action: str, **detail) -> None:
+    if isinstance(actor, Admin):
+        db.add(AuditLog(actor_type="admin", admin_id=actor.id, action=action, detail=detail))
+    elif isinstance(actor, User):
+        db.add(AuditLog(actor_type=actor.role, business_id=actor.business_id, user_id=actor.id,
+                        action=action, detail=detail))
+    else:
+        db.add(AuditLog(actor_type="system", action=action, detail=detail))

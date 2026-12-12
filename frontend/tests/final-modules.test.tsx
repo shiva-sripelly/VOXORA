@@ -42,10 +42,14 @@ vi.mock("livekit-client", async (importOriginal) => {
 });
 
 async function open(path: string, adapter: AxiosAdapter, identity = owner) {
-  const session = createSession((config) =>
-    config.url === "/auth/me"
-      ? Promise.resolve(response(config, identity))
-      : adapter(config),
+  const platform = identity.role === "admin";
+  const session = createSession(
+    (config) =>
+      config.url === (platform ? "/admin/auth/me" : "/auth/me")
+        ? Promise.resolve(response(config, identity))
+        : adapter(config),
+    false,
+    platform ? "platform" : "tenant",
   );
   await session.establish(jwt());
   const view = render(
@@ -409,6 +413,9 @@ describe("remaining frontend modules", () => {
             action: "business.activate",
             business_id: 7,
             user_id: 2,
+            actor_type: "owner",
+            admin_id: null,
+            legacy_user_id: null,
             at: "2026-12-10T12:34:00",
           },
         ]);

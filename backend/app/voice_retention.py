@@ -6,7 +6,7 @@ from sqlalchemy import delete, or_, select, update
 
 from .config import settings
 from .db import SessionLocal
-from .models import Business, Call, Escalation, Handoff, Lead, RefreshSession, VoiceTurn
+from .models import AdminRefreshSession, Business, Call, Escalation, Handoff, Lead, RefreshSession, VoiceTurn
 from .services.voice import now
 
 
@@ -55,9 +55,10 @@ def expire_sessions_and_metadata() -> dict:
         db.execute(update(Lead).where(Lead.call_id.in_(old)).values(call_id=None))
         removed = db.execute(delete(Call).where(Call.id.in_(old)))
         families = db.execute(delete(RefreshSession).where(RefreshSession.expires_at <= timestamp))
+        admin_families = db.execute(delete(AdminRefreshSession).where(AdminRefreshSession.expires_at <= timestamp))
         db.commit()
         return {"expired_voice_sessions": stale.rowcount, "removed_call_metadata": removed.rowcount,
-                "removed_refresh_families": families.rowcount}
+                "removed_refresh_families": families.rowcount + admin_families.rowcount}
 
 
 if __name__ == "__main__":

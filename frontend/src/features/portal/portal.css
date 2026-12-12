@@ -1,5 +1,6 @@
 .portal-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: 14.75rem minmax(0, 1fr);
   background: var(--background);
@@ -7,8 +8,12 @@
 .portal-sidebar {
   position: sticky;
   top: 0;
-  height: 100vh;
+  align-self: start;
+  block-size: 100vh;
+  block-size: 100dvh;
+  min-inline-size: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   border-inline-end: 1px solid var(--border);
   background: var(--surface);
   padding: 1.2rem 1rem;
@@ -92,8 +97,21 @@
   margin-inline: auto;
   padding: clamp(1.1rem, 3vw, 2.5rem);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 1.15rem;
+}
+.portal-content,
+.portal-sidebar {
+  overflow-wrap: anywhere;
+}
+.portal-content .button {
+  max-inline-size: 100%;
+  white-space: normal;
+}
+:root:has(.portal-shell) {
+  scroll-padding-block-start: 4.5rem;
+  scroll-padding-block-end: 4rem;
 }
 .portal-heading {
   display: flex;
@@ -179,8 +197,13 @@
 .portal-stack,
 .portal-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 0.8rem;
+}
+.portal-form fieldset,
+.otp-fieldset {
+  min-inline-size: 0;
 }
 .portal-form > .button,
 .portal-stack > .button {
@@ -248,7 +271,9 @@
   margin-bottom: 0.8rem;
 }
 .portal-table-wrap {
+  max-inline-size: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 .portal-table {
   width: 100%;
@@ -269,6 +294,9 @@
 .portal-table td {
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
+}
+.portal-content .portal-table-actions .button {
+  white-space: nowrap;
 }
 .portal-table-actions {
   flex-wrap: nowrap;
@@ -362,6 +390,9 @@
   gap: 0.45rem;
   font-size: 0.84rem;
 }
+.portal-hours-row input[type="checkbox"] {
+  flex: none;
+}
 .portal-hours-labels {
   border-top: 0;
   min-height: 2rem;
@@ -430,6 +461,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.25rem;
+  text-align: center;
   margin-bottom: 0.25rem;
 }
 .portal-calendar-grid {
@@ -547,7 +580,7 @@
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 47rem) {
+@media (max-width: 50rem) {
   .portal-shell {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -566,6 +599,17 @@
     width: 2.15rem;
   }
 }
+@media (min-width: 50.01rem) and (max-height: 46rem) {
+  .portal-sidebar {
+    padding-block: 0.75rem;
+  }
+  .portal-sidebar > .wordmark {
+    margin-bottom: 0.7rem;
+  }
+  .portal-nav a {
+    padding-block: 0.4rem;
+  }
+}
 @media (max-width: 28rem) {
   .portal-header .badge {
     display: none;
@@ -580,5 +624,20 @@
   .portal-hours-row .field {
     padding-inline: 0.3rem;
     font-size: 0.8rem;
+  }
+}
+@media (max-width: 23rem) {
+  .portal-content {
+    padding-inline: 0.75rem;
+  }
+  .portal-panel {
+    padding-inline: 0.75rem;
+  }
+  .portal-hours-row label {
+    gap: 0.25rem;
+    font-size: 0.77rem;
+  }
+  .portal-calendar-day small {
+    font-size: 0.6rem;
   }
 }

@@ -48,6 +48,9 @@ const env = {
   DATABASE_URL: "sqlite:///" + database.replaceAll("\\", "/"),
   JWT_SECRET: randomBytes(48).toString("base64url"),
   APP_ENV: "development",
+  SESSION_PUBLIC_ORIGIN: webOrigin,
+  KNOWLEDGE_RETRIEVAL_MODE: "lexical",
+  EMBEDDING_API_KEY: "",
   AUTO_CREATE_TABLES: "false",
   REDIS_URL: " ",
   TRUSTED_PROXIES: " ",
@@ -167,6 +170,7 @@ try {
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("button", { name: "Go to dashboard" }).click();
     await heading(title);
     assert.equal(
       await page.getByText(email, { exact: true }).isVisible(),
@@ -174,10 +178,14 @@ try {
     );
   }
 
-  async function localLogout() {
+  async function localLogout(loginHeading = "Sign in to VOXORA") {
     await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-    await heading("Sign in to VOXORA");
+    await page.getByRole("button", { name: "Logout", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Back to login", exact: true })
+      .click();
+    await heading(loginHeading);
   }
 
   async function spaRoute(path) {
@@ -203,10 +211,13 @@ try {
   await page
     .getByRole("button", { name: "Create account", exact: true })
     .click();
+  await page.getByRole("button", { name: "Continue to setup" }).click();
+  await page.waitForURL("**/app/onboarding");
+  await spaRoute("/app");
   await heading("Business workspace");
   assert.equal(await page.getByText(owner, { exact: true }).isVisible(), true);
   await spaRoute("/admin");
-  await heading("Access denied");
+  await heading("Admin login");
   await spaRoute("/app");
   await heading("Business workspace");
 
@@ -229,9 +240,9 @@ try {
     .fill("Invalid-only-for-test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page
-    .getByRole("alert")
-    .filter({ hasText: "The email or password is incorrect." })
+    .getByRole("dialog", { name: "Unable to sign in" })
     .waitFor({ timeout: 10000 });
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await logIn(owner, "Business workspace");
 
   stage = "logout everywhere and token revocation";
@@ -242,6 +253,9 @@ try {
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Sign out everywhere", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Back to login", exact: true })
     .click();
   await heading("Sign in to VOXORA");
   status(await request("/auth/me", { token: ownerToken }), 401);
@@ -281,15 +295,23 @@ try {
     403,
   );
   await spaRoute("/admin");
-  await heading("Access denied");
-  await spaRoute("/app");
-  await heading("Business workspace");
-  await localLogout();
+  await heading("Admin login");
   await logIn(admin, "Platform workspace");
   await spaRoute("/app");
-  await heading("Access denied");
+  await heading("Business workspace");
+  assert.equal(
+    await page.getByText(employee, { exact: true }).isVisible(),
+    true,
+  );
+  await page.reload();
+  await heading("Business workspace");
   await spaRoute("/admin");
   await heading("Platform workspace");
+  await page.reload();
+  await heading("Platform workspace");
+  await localLogout("Admin login");
+  await spaRoute("/app");
+  await heading("Business workspace");
   await localLogout();
 
   stage = "live-backed cross-account query isolation";
@@ -344,7 +366,7 @@ try {
         rejected &&
         JSON.stringify(key) !==
           JSON.stringify(privateQueryKey(second.scope, "business"));
-      session.signOut();
+      await session.signOutCurrent();
       return passed;
     },
     { owner, alternate, password },
@@ -353,14 +375,13 @@ try {
   await logIn(alternate, "Business workspace");
   assert.equal(await page.getByText(owner, { exact: true }).count(), 0);
   await page.reload();
-  await heading("Sign in to VOXORA");
+  await heading("Business workspace");
   console.log(
     "Passed: live registration, login, /auth/me, invalid credentials, owner/employee/admin routing, role guards, local sign-out, all-device token revocation, and cross-account cache isolation.",
   );
 
   if (process.argv.includes("--portal")) {
     stage = "portal profile, policies and unavailable SMS";
-    await logIn(alternate, "Business workspace");
     await spaRoute("/app/settings");
     await heading("Business settings");
     await page
@@ -835,6 +856,7 @@ try {
 
     stage = "live administrator directory, audit and protected access";
     await page.setViewportSize({ width: 1440, height: 960 });
+    await spaRoute("/admin");
     await logIn(admin, "Platform workspace");
     await page.getByText("Businesses in directory", { exact: true }).waitFor();
     await page.screenshot({
@@ -856,7 +878,7 @@ try {
       fullPage: true,
     });
     const platformToken = status(
-      await request("/auth/login", {
+      await request("/admin/auth/login", {
         method: "POST",
         body: { email: admin, password },
       }),

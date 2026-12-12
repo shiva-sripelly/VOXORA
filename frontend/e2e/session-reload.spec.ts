@@ -6,23 +6,28 @@ test("restores a protected workspace after a browser reload", async ({
 }) => {
   const token = `test.${Buffer.from(
     JSON.stringify({
-      sub: "57",
+      sub: "admin:57",
+      principal_type: "admin",
       sid: "browser-fixture",
       exp: Math.floor(Date.now() / 1000) + 180,
     }),
   ).toString("base64url")}.signature`;
   await context.addCookies([
-    { name: "voxora_session_hint", value: "1", url: "http://127.0.0.1:4173" },
+    {
+      name: "admin_voxora_session_hint",
+      value: "1",
+      url: "http://127.0.0.1:4173",
+    },
   ]);
   let refreshed = 0;
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     switch (new URL(request.url()).pathname) {
-      case "/api/auth/refresh":
+      case "/api/admin/auth/refresh":
         expect(request.headers()["x-voxora-session"]).toBe("1");
         refreshed++;
         return route.fulfill({ json: { token } });
-      case "/api/auth/me":
+      case "/api/admin/auth/me":
         expect(request.headers().authorization).toBe(`Bearer ${token}`);
         return route.fulfill({
           json: {

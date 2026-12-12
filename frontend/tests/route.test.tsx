@@ -100,7 +100,11 @@ describe("application routes", () => {
   ])(
     "restricts $path for $identity.role using the resolved identity",
     async ({ identity, path, title }) => {
-      const session = createSession(identityAdapter(identity));
+      const session = createSession(
+        identityAdapter(identity),
+        false,
+        identity.role === "admin" ? "platform" : "tenant",
+      );
       await session.establish(jwt());
       const view = open(path, session);
       expect(await screen.findByRole("heading", { name: title })).toBeVisible();

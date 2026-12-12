@@ -27,37 +27,39 @@ def configure_credentials(email: str, password: str) -> tuple[str, str]:
     try:
         TypeAdapter(NewPassword).validate_python(password)
     except ValidationError:
-        raise ProvisioningError("Set ADMIN_PASSWORD to a password of 10 to 128 characters.") from None
-    if not password.strip():
-        raise ProvisioningError("ADMIN_PASSWORD must contain a non-whitespace character.")
+        raise ProvisioningError("Set ADMIN_PASSWORD to a password of 15 to 128 characters.") from None
+    if len(password.strip()) < 15:
+        raise ProvisioningError("ADMIN_PASSWORD must have at least 15 characters excluding surrounding whitespace.")
+    if password.strip().casefold() in {address.casefold(), address.split("@", 1)[0].casefold()}:
+        raise ProvisioningError("ADMIN_PASSWORD must differ from the administrator email and its username.")
     return address, password
 
 
 def matching_admin(db: Session, email: str, *, lock: bool = False):
-    from app.models import Role, User
+    from app.models import Admin, User
 
-    query = select(User).where(func.lower(User.email) == email)
-    matches = db.scalars(query.with_for_update() if lock else query).all()
-    if any(user.role != Role.admin.value for user in matches):
+    query = select(Admin).where(Admin.email == email)
+    admin = db.scalar(query.with_for_update() if lock else query)
+    if admin is None and db.scalar(select(User.id).where(func.lower(func.trim(User.email)) == email).limit(1)):
         raise ProvisioningError("This email belongs to an existing non-administrator account.")
-    if len(matches) > 1:
-        raise ProvisioningError("Multiple accounts match ADMIN_EMAIL. Resolve the conflicting records first.")
-    return matches[0] if matches else None
+    return admin
 
 
 def create_admin(db: Session, email: str, password: str) -> bool:
-    from app.models import Role, User
+    from app.deps import audit
+    from app.models import Admin
     from app.security import hash_password
 
     if matching_admin(db, email):
         return False
     created_id = db.scalar(
-        insert(User)
-        .values(email=email, password_hash=hash_password(password), role=Role.admin.value, business_id=None)
-        .on_conflict_do_nothing(index_elements=[User.email])
-        .returning(User.id)
+        insert(Admin)
+        .values(email=email, password_hash=hash_password(password))
+        .on_conflict_do_nothing(index_elements=[Admin.email])
+        .returning(Admin.id)
     )
     if created_id is not None:
+        audit(db, db.get(Admin, created_id), "admin.provisioned")
         return True
     if matching_admin(db, email):
         return False
@@ -65,21 +67,23 @@ def create_admin(db: Session, email: str, password: str) -> bool:
 
 
 def reset_admin_password(db: Session, email: str, password: str) -> None:
-    from app.models import RefreshSession, now
+    from app.deps import audit
+    from app.models import AdminRefreshSession, now
     from app.security import hash_password
 
-    user = matching_admin(db, email, lock=True)
-    if user is None:
+    admin = matching_admin(db, email, lock=True)
+    if admin is None:
         raise ProvisioningError("Platform administrator does not exist.")
-    user.password_hash = hash_password(password)
-    user.token_version += 1
-    user.failed_logins = 0
-    user.locked_until = None
+    admin.password_hash = hash_password(password)
+    admin.token_version += 1
+    admin.failed_logins = 0
+    admin.locked_until = None
     db.execute(
-        update(RefreshSession)
-        .where(RefreshSession.user_id == user.id, RefreshSession.revoked_at.is_(None))
+        update(AdminRefreshSession)
+        .where(AdminRefreshSession.admin_id == admin.id, AdminRefreshSession.revoked_at.is_(None))
         .values(revoked_at=now())
     )
+    audit(db, admin, "admin.password_reset")
 
 
 def run(*, reset: bool = False) -> int:

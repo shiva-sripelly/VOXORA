@@ -119,8 +119,10 @@ for (const role of ["owner", "admin"] as const)
         case "/api/appointments":
           return route.fulfill({ json: [] });
         case "/api/auth/login":
-        case "/api/auth/admin/login":
-          expect(new URL(request.url()).pathname).toBe("/api/auth" + loginPath);
+        case "/api/admin/auth/login":
+          expect(new URL(request.url()).pathname).toBe(
+            role === "admin" ? "/api/admin/auth/login" : "/api/auth/login",
+          );
           expect(request.method()).toBe("POST");
           if (
             role === "admin" &&
@@ -137,6 +139,7 @@ for (const role of ["owner", "admin"] as const)
           });
           return route.fulfill({ json: { token } });
         case "/api/auth/me":
+        case "/api/admin/auth/me":
           expect(request.headers().authorization).toBe(`Bearer ${token}`);
           return route.fulfill({
             json: {
@@ -147,6 +150,7 @@ for (const role of ["owner", "admin"] as const)
             },
           });
         case "/api/auth/logout-all":
+        case "/api/admin/auth/logout-all":
           expect(request.method()).toBe("POST");
           expect(request.headers().authorization).toBe(`Bearer ${token}`);
           revoked = true;

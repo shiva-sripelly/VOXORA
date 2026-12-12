@@ -1,5 +1,5 @@
 import { makeQueryClient } from "@/app/query";
-import type { AuthRequest, Identity } from "@/services/api/auth";
+import type { AuthPrefix, AuthRequest, Identity } from "@/services/api/auth";
 import { createApiClient } from "@/services/api/client";
 import type { AxiosAdapter } from "axios";
 import {
@@ -91,13 +91,17 @@ function makeScope(
 export function createSession(
   adapter?: AxiosAdapter,
   restoreOnStart?: boolean,
+  kind: PrivateScope["kind"] = "tenant",
 ) {
+  const platform = kind === "platform";
+  const prefix: AuthPrefix = platform ? "/admin/auth" : "/auth";
+  const channelName = platform ? "voxora-admin-session" : "voxora-session";
   const persistent = restoreOnStart ?? !adapter;
   const listeners = new Set<() => void>();
   const publicApi = createApiClient(undefined, adapter);
   const channel =
     persistent && typeof BroadcastChannel !== "undefined"
-      ? new BroadcastChannel("voxora-session")
+      ? new BroadcastChannel(channelName)
       : undefined;
   let pending: AbortController | undefined;
   let snapshot: SessionSnapshot = {
@@ -115,14 +119,14 @@ export function createSession(
 
   async function locked<T>(work: () => Promise<T>): Promise<T> {
     return typeof navigator !== "undefined" && navigator.locks
-      ? navigator.locks.request("voxora-session-cookie", work)
+      ? navigator.locks.request(`${channelName}-cookie`, work)
       : work();
   }
 
   function requestRefresh(signal?: AbortSignal) {
     return locked(async () => {
       const refreshed = await publicApi.request<{ token: string }>(
-        "/auth/refresh",
+        `${prefix}/refresh`,
         {
           method: "POST",
           signal,
@@ -245,7 +249,7 @@ export function createSession(
     try {
       const api = createApiClient(credentials, adapter);
       const { getIdentity } = await import("@/services/api/auth");
-      const identity = await getIdentity(api);
+      const identity = await getIdentity(api, prefix);
       if (Date.now() >= expiresAt) end("expired");
       if (active !== session || attempt?.controller.signal.aborted)
         throw cancelledRequest();
@@ -259,10 +263,10 @@ export function createSession(
           "The registered business could not be verified.",
         );
       }
-      if (attempt?.kind === "admin-login" && identity.role !== "admin") {
+      if (platform !== (identity.role === "admin")) {
         throw new ApiError(
           "unexpected",
-          "VOXORA could not verify platform administrator access.",
+          "VOXORA could not verify this account for the requested workspace.",
         );
       }
       publish({
@@ -286,6 +290,11 @@ export function createSession(
   }
 
   async function authenticate(request: AuthRequest, signal?: AbortSignal) {
+    if (platform !== (request.kind === "admin-login"))
+      throw new ApiError(
+        "unexpected",
+        "Use the sign-in page for this account.",
+      );
     clearAttempt();
     // Invalidate an older identity check as soon as a newer attempt begins.
     if (snapshot.status === "resolving") replace({ status: "anonymous" });
@@ -333,7 +342,7 @@ export function createSession(
     const current = snapshot;
     if (current.status !== "authenticated") throw cancelledRequest();
     const { revokeSessions } = await import("@/services/api/auth");
-    await locked(() => revokeSessions(current.api));
+    await locked(() => revokeSessions(current.api, prefix));
     if (snapshot !== current) throw cancelledRequest();
     clearAttempt();
     replace({ status: "anonymous", reason: "signed-out-all" });
@@ -345,7 +354,7 @@ export function createSession(
     const sid = active?.sid;
     if (persistent)
       await locked(() =>
-        publicApi.request<unknown, { session_id: string }>("/auth/logout", {
+        publicApi.request<unknown, { session_id: string }>(`${prefix}/logout`, {
           method: "POST",
           data: sid ? { session_id: sid } : undefined,
         }),
@@ -382,11 +391,14 @@ export function createSession(
         replace({ status: "anonymous", reason: "signed-out" });
       }
     });
+    const hint = platform
+      ? "admin_voxora_session_hint=1"
+      : "voxora_session_hint=1";
     const browserHint =
       typeof document !== "undefined" &&
-      /(?:^|;\s*)(?:__Host-)?voxora_session_hint=1(?:;|$)/.test(
-        document.cookie,
-      );
+      document.cookie
+        .split(/;\s*/)
+        .some((cookie) => cookie === hint || cookie === `__Host-${hint}`);
     if (restoreOnStart ?? browserHint) restore();
   }
 
@@ -410,7 +422,7 @@ export function createSession(
       channel?.postMessage("changed");
       if (persistent)
         void locked(() =>
-          publicApi.request("/auth/logout", { method: "POST" }),
+          publicApi.request(`${prefix}/logout`, { method: "POST" }),
         ).catch(() => undefined);
     },
     signOutEverywhere,

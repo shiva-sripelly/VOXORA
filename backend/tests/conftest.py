@@ -4,6 +4,7 @@ TEST_DIRECTORY = tempfile.TemporaryDirectory(prefix="voxora-pytest-")
 DB = pathlib.Path(TEST_DIRECTORY.name) / "isolated.sqlite"
 os.environ.update(
     DATABASE_URL=f"sqlite:///{DB}",
+    SESSION_PUBLIC_ORIGIN="",
     JWT_SECRET="test-secret-test-secret-test-secret",
     RATE_LIMIT_PER_MINUTE="100000",
     AUTH_RATE_LIMIT_PER_MINUTE="100000",

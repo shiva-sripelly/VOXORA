@@ -26,6 +26,7 @@ from ..deps import (
     tenant_user,
 )
 from ..models import (
+    Admin,
     Appointment,
     AuditLog,
     Business,
@@ -41,7 +42,8 @@ from ..models import (
     User,
 )
 from ..security import DUMMY_PASSWORD_HASH, hash_password, make_token, verify_password, verify_twilio_signature
-from ..services import knowledge, phone as phone_svc, scheduling, sessions, voice as voice_svc
+from ..services import knowledge, phone as phone_svc, scheduling, voice as voice_svc
+from ..services.sessions import check_origin, tenant as sessions
 from ..services.agent import Receptionist
 
 router = APIRouter(dependencies=[Depends(rate_limit)])
@@ -121,19 +123,14 @@ def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)
     return _login(body, request, db, response)
 
 
-@router.post("/auth/admin/login", dependencies=[Depends(rate_limit_auth)])
-def admin_login(body: schemas.LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    return _login(body, request, db, response, platform_only=True)
-
-
-def _login(body: schemas.LoginIn, request: Request, db: Session, response: Response | None,
-           *, platform_only: bool = False):
+def _login(body: schemas.LoginIn, request: Request, db: Session, response: Response | None):
     email_norm = body.email.lower()
     auth_policy = "fail_closed" if settings.auth_rate_limit_fail_closed else "local_strict"
     check_rate_limit("auth_email", email_norm, settings.auth_rate_limit_per_minute, auth_policy)
 
-    user = db.scalars(select(User).where(User.email == email_norm)).first()
-    if not user or (platform_only and user.role != Role.admin.value):
+    user = db.scalars(select(User).where(User.email == email_norm,
+                                         User.role.in_([Role.owner.value, Role.employee.value]))).first()
+    if not user:
         verify_password(body.password, DUMMY_PASSWORD_HASH)
         raise HTTPException(401, "Invalid credentials")
 
@@ -169,7 +166,7 @@ def refresh_session(request: Request, response: Response, db: Session = Depends(
 @router.post("/auth/logout")
 def logout_session(request: Request, response: Response, body: schemas.SessionLogoutIn | None = None,
                    db: Session = Depends(get_db)):
-    sessions.check_origin(request)
+    check_origin(request)
     sessions.assert_logout_family(request, body.session_id if body else None)
     sessions.revoke(db, request)
     db.commit()
@@ -772,13 +769,14 @@ async def twilio_voice_status(request: Request, db: Session = Depends(get_db)):
 
 # ---------- admin ----------
 @router.get("/admin/businesses")
-def admin_businesses(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+def admin_businesses(_: Admin = Depends(require_admin), db: Session = Depends(get_db)):
     return [{"id": b.id, "name": b.name, "active": b.receptionist_active} for b in db.scalars(select(Business))]
 
 
 @router.get("/admin/audit")
-def admin_audit(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+def admin_audit(_: Admin = Depends(require_admin), db: Session = Depends(get_db)):
     return [
-        {"action": a.action, "business_id": a.business_id, "user_id": a.user_id, "at": a.created_at.isoformat()}
+        {"action": a.action, "business_id": a.business_id, "user_id": a.user_id, "admin_id": a.admin_id,
+         "legacy_user_id": a.legacy_user_id, "actor_type": a.actor_type, "at": a.created_at.isoformat()}
         for a in db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(200))
     ]

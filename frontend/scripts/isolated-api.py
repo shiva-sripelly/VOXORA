@@ -67,7 +67,7 @@ if mode == "serve":
 elif mode == "seed":
     from sqlalchemy import select
     from app.db import SessionLocal
-    from app.models import Role, User
+    from app.models import Admin, Role, User
     from app.security import hash_password
 
     with SessionLocal() as db:
@@ -78,8 +78,7 @@ elif mode == "seed":
         db.add_all([
             User(email=os.environ["VOXORA_TEST_EMPLOYEE"], password_hash=password_hash,
                  role=Role.employee.value, business_id=owner.business_id),
-            User(email=os.environ["VOXORA_TEST_ADMIN"], password_hash=password_hash,
-                 role=Role.admin.value),
+            Admin(email=os.environ["VOXORA_TEST_ADMIN"], password_hash=password_hash),
         ])
         db.commit()
 else:

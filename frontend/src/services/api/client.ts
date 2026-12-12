@@ -74,6 +74,9 @@ export function createApiClient(
           "/auth/register",
           "/auth/refresh",
           "/auth/logout",
+          "/admin/auth/login",
+          "/admin/auth/refresh",
+          "/admin/auth/logout",
         ].includes(path);
         const response = await transport.request<TResponse>({
           ...options,

@@ -92,8 +92,8 @@ def test_weak_jwt_secret_rejected():
         "",
     ):
         with pytest.raises(RuntimeError):
-            validate_security_settings(Settings(jwt_secret=bad))
-    validate_security_settings(Settings(jwt_secret="x9K#mP2vQ8zL4nR7wT1yB6cF3jH5dG0s"))
+            validate_security_settings(Settings(app_env="production", jwt_secret=bad))
+    validate_security_settings(Settings(app_env="production", jwt_secret="x9K#mP2vQ8zL4nR7wT1yB6cF3jH5dG0s"))
 
 
 def test_jwt_claims_and_malformed_tokens_return_401():
@@ -437,7 +437,7 @@ def test_alembic_upgrade_downgrade_sqlite_and_legacy_cleanup():
         # Fresh DB cycle
         fresh_path = pathlib.Path(td) / "fresh.db"
         cfg = _alembic_cfg(f"sqlite:///{fresh_path}")
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "0006_sessions_and_handoff")
         eng = create_engine(f"sqlite:///{fresh_path}")
         assert "businesses" in inspect(eng).get_table_names()
         assert any(idx["name"] == "ix_businesses_phone" and idx["unique"] for idx in inspect(eng).get_indexes("businesses"))
@@ -591,8 +591,8 @@ def test_postgres_migrations_and_overlapping_intervals_if_available():
             assert loser_row.status == "booked" and loser_row.slot_key is not None
         pg_eng.dispose()
         pg_eng = None
-        command.downgrade(cfg, "base")
-        command.upgrade(cfg, "head")
+        with pytest.raises(RuntimeError, match="cannot be losslessly downgraded"):
+            command.downgrade(cfg, "base")
     finally:
         if pg_eng is not None:
             pg_eng.dispose()

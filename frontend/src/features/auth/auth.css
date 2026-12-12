@@ -1,12 +1,16 @@
+.site-layout > main:has(> .auth-grid) {
+  display: flex;
+  padding-block: clamp(0.75rem, 2.8dvh, 2.25rem);
+}
+
 .auth-grid {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
   width: min(100% - 3rem, 73rem);
-  margin: clamp(2rem, 5vh, 4rem) auto;
-  min-height: 36rem;
+  margin: auto;
+  min-block-size: min(36rem, 66dvh);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  overflow: hidden;
   background: var(--surface);
 }
 .auth-art {
@@ -14,17 +18,19 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-start-start-radius: inherit;
+  border-end-start-radius: inherit;
   isolation: isolate;
   background:
     radial-gradient(ellipse at 56% 72%, #252752, transparent 60%), #0b1120;
   color: #f8fafc;
-  padding: clamp(2.2rem, 5vw, 4.25rem);
+  padding: clamp(1.5rem, min(5vw, 7dvh), 4.25rem);
 }
 .auth-art-content {
   z-index: 1;
 }
 .auth-art-title {
-  font-size: clamp(2rem, 3.3vw, 3.15rem);
+  font-size: clamp(1.85rem, min(3.3vw, 5.9dvh), 3.15rem);
   font-family: var(--font-display);
   font-weight: 760;
   line-height: 1.1;
@@ -42,13 +48,14 @@
   color: #a5b4fc;
   margin: auto -30% -12%;
   width: 160%;
-  height: min(28vw, 20rem);
+  height: min(28vw, 29dvh, 20rem);
 }
 .auth-content {
   align-self: center;
   width: min(100% - 4rem, 27rem);
   margin: 0 auto;
-  padding-block: 2.25rem;
+  padding-block: clamp(1rem, 3.6dvh, 2.25rem);
+  overflow-wrap: anywhere;
 }
 .auth-grid--register .auth-content {
   width: min(100% - 4rem, 33rem);
@@ -61,13 +68,13 @@
   letter-spacing: 0.09em;
 }
 .auth-content h1 {
-  font-size: clamp(1.9rem, 3vw, 2.65rem);
-  margin-block: 0.5rem 0.75rem;
+  font-size: clamp(1.75rem, min(3vw, 5.4dvh), 2.65rem);
+  margin-block: 0.45rem clamp(0.45rem, 1.3dvh, 0.75rem);
 }
 .auth-form {
   display: grid;
-  gap: 1rem;
-  margin-top: 1.5rem;
+  gap: clamp(0.6rem, 1.8dvh, 1rem);
+  margin-top: clamp(0.8rem, 2.75dvh, 1.5rem);
 }
 .auth-field {
   display: grid;
@@ -111,7 +118,7 @@
 .auth-switch {
   font-size: 0.875rem;
   color: var(--muted);
-  margin-top: 1.2rem;
+  margin-top: clamp(0.75rem, 2.2dvh, 1.2rem);
 }
 .auth-switch a {
   color: var(--primary);
@@ -136,8 +143,7 @@
 @media (max-width: 48rem) {
   .auth-grid {
     grid-template-columns: 1fr;
-    min-height: 0;
-    margin-block: 1.25rem 2rem;
+    min-block-size: 0;
     width: min(calc(100% - 2rem), 33rem);
   }
   .auth-art {
@@ -146,7 +152,7 @@
   .auth-content,
   .auth-grid--register .auth-content {
     width: calc(100% - 2rem);
-    padding-block: 1.5rem;
+    padding-block: clamp(1rem, 3.6dvh, 1.5rem);
   }
 }
 @media (max-width: 28rem) {
@@ -155,5 +161,28 @@
   }
 }
 .auth-back {
-  margin-bottom: 1rem;
+  margin-bottom: clamp(0.55rem, 1.8dvh, 1rem);
+}
+@media (min-width: 48.01rem) and (max-height: 44rem) {
+  .auth-art-title {
+    margin-block: 0.75rem 0.6rem;
+  }
+  .auth-wave {
+    height: min(28vw, 23dvh);
+  }
+  .auth-field {
+    gap: 0.25rem;
+  }
+}
+@media (min-width: 48.01rem) and (max-height: 49rem) {
+  .auth-grid--register .auth-content {
+    padding-block: 0.875rem;
+  }
+  .auth-grid--register .auth-form {
+    gap: 0.65rem;
+    margin-top: 0.9rem;
+  }
+  .auth-grid--register .auth-switch {
+    margin-top: 0.75rem;
+  }
 }

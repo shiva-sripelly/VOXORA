@@ -12,6 +12,7 @@ export function Dialog({
   title,
   description,
   children,
+  actions,
   onCloseAutoFocus,
   tone,
   icon,
@@ -22,6 +23,7 @@ export function Dialog({
   trigger?: ReactElement;
   title: string;
   description: string;
+  actions?: ReactNode;
   tone?: "success" | "warning" | "error" | "info";
   icon?: ReactNode;
   dismissible?: boolean;
@@ -44,11 +46,13 @@ export function Dialog({
           }
         />
         <DialogPrimitive.Content
-          className={
-            tone
-              ? `dialog-content popup-panel popup-panel--${tone}`
-              : "dialog-content"
-          }
+          className={[
+            "dialog-content",
+            tone && `popup-panel popup-panel--${tone}`,
+            actions && "dialog-content--with-actions",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           onCloseAutoFocus={onCloseAutoFocus}
           onOpenAutoFocus={(event) => {
             if (onOpenAutoFocus) onOpenAutoFocus(event);
@@ -68,32 +72,35 @@ export function Dialog({
             if (tone || !dismissible) event.preventDefault();
           }}
         >
-          {tone && (
-            <>
-              <div className="popup-brand">
-                <img src="/mark.svg" width="18" height="18" alt="" /> VOXORA
-              </div>
-              <div className="popup-symbol" aria-hidden="true">
-                {icon ??
-                  (tone === "success" ? (
-                    <Check />
-                  ) : tone === "warning" ? (
-                    <AlertTriangle />
-                  ) : tone === "error" ? (
-                    <AlertCircle />
-                  ) : (
-                    <Info />
-                  ))}
-                {tone === "success" && <span className="popup-particles" />}
-              </div>
-            </>
-          )}
-          <DialogPrimitive.Title className="dialog-title">
-            {title}
-          </DialogPrimitive.Title>
-          <DialogPrimitive.Description className="muted">
-            {description}
-          </DialogPrimitive.Description>
+          <div className={actions ? "dialog-scroll" : undefined}>
+            {tone && (
+              <>
+                <div className="popup-brand">
+                  <img src="/mark.svg" width="18" height="18" alt="" /> VOXORA
+                </div>
+                <div className="popup-symbol" aria-hidden="true">
+                  {icon ??
+                    (tone === "success" ? (
+                      <Check />
+                    ) : tone === "warning" ? (
+                      <AlertTriangle />
+                    ) : tone === "error" ? (
+                      <AlertCircle />
+                    ) : (
+                      <Info />
+                    ))}
+                  {tone === "success" && <span className="popup-particles" />}
+                </div>
+              </>
+            )}
+            <DialogPrimitive.Title className="dialog-title">
+              {title}
+            </DialogPrimitive.Title>
+            <DialogPrimitive.Description className="muted dialog-description">
+              {description}
+            </DialogPrimitive.Description>
+            {actions && children}
+          </div>
           {dismissible && (
             <DialogPrimitive.Close
               className="icon-button overlay-close"
@@ -102,7 +109,7 @@ export function Dialog({
               <X size={18} aria-hidden />
             </DialogPrimitive.Close>
           )}
-          {children}
+          {actions ? <div className="dialog-footer">{actions}</div> : children}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

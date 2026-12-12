@@ -82,6 +82,7 @@
     margin: 0;
     min-width: 0;
     min-height: 100vh;
+    min-height: 100dvh;
     font-family: var(--font-body);
     color: var(--foreground);
     background: var(--background);
@@ -99,6 +100,17 @@
     outline: 2px solid var(--focus);
     outline-offset: 3px;
   }
+}
+
+.site-layout {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+.site-layout > main {
+  flex: 1 0 auto;
+  min-inline-size: 0;
 }
 
 .page-container {
@@ -292,6 +304,7 @@
 
 .field {
   width: 100%;
+  min-inline-size: 0;
   min-height: 2.5rem;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
@@ -380,7 +393,11 @@
 .popover {
   z-index: 15;
   min-width: 9rem;
-  max-height: var(--radix-select-content-available-height, 70vh);
+  max-inline-size: calc(100vw - 1rem);
+  max-height: var(
+    --radix-select-content-available-height,
+    var(--radix-dropdown-menu-content-available-height, 70dvh)
+  );
   overflow: auto;
   padding: var(--space-1);
   box-shadow: var(--shadow-overlay);
@@ -426,10 +443,30 @@
   z-index: 21;
   translate: -50% -50%;
   width: min(30rem, calc(100% - 2rem));
-  max-height: 85vh;
+  max-block-size: calc(100vh - 2rem);
+  max-block-size: calc(100dvh - 2rem);
   overflow: auto;
-  padding: var(--space-6);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: clamp(0.85rem, 4vw, 1.5rem);
   box-shadow: var(--shadow-overlay);
+}
+.dialog-content .button {
+  max-inline-size: 100%;
+  white-space: normal;
+}
+.dialog-content--with-actions {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dialog-scroll {
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.dialog-footer {
+  flex: 0 0 auto;
 }
 .dialog-title {
   font-size: 1.375rem;

@@ -26,11 +26,12 @@ def verify_password(pw: str, stored: str) -> bool:
 DUMMY_PASSWORD_HASH = hash_password("voxora-constant-time-dummy-password")
 
 
-def make_token(user_id: int, token_version: int, session_id: str | None = None) -> str:
+def make_token(user_id: int, token_version: int, session_id: str | None = None, *, principal: str = "user") -> str:
     now = datetime.now(timezone.utc)
     exp = now + timedelta(minutes=settings.session_access_minutes if session_id else settings.jwt_expire_minutes)
     payload = {
-        "sub": str(user_id),
+        "sub": f"admin:{user_id}" if principal == "admin" else str(user_id),
+        "principal_type": principal,
         "tv": token_version,
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),

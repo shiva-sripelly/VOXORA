@@ -5,8 +5,8 @@ import enum
 from datetime import datetime, timezone
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, true, false
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from .db import Base
 
@@ -18,7 +18,6 @@ def now() -> datetime:
 class Role(str, enum.Enum):
     owner = "owner"
     employee = "employee"
-    admin = "admin"
 
 
 class Business(Base):
@@ -50,11 +49,12 @@ class Business(Base):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("role IN ('owner', 'employee')", name="ck_users_tenant_role"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), default=Role.owner.value)
-    business_id: Mapped[int | None] = mapped_column(ForeignKey("businesses.id"), index=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     token_version: Mapped[int] = mapped_column(Integer, default=0)  # bump to revoke sessions
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
@@ -62,10 +62,32 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
-class RefreshSession(Base):
-    __tablename__ = "refresh_sessions"
+class Admin(Base):
+    __tablename__ = "admins"
+    __table_args__ = (
+        CheckConstraint("email = lower(trim(email)) AND length(email) > 0", name="ck_admins_email_normalized"),
+        CheckConstraint("token_version >= 0 AND failed_logins >= 0", name="ck_admins_security_counters"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    legacy_user_id: Mapped[int | None] = mapped_column(unique=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    email_verified: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    token_version: Mapped[int] = mapped_column(server_default="0")
+    failed_logins: Mapped[int] = mapped_column(server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=now)
+
+    @validates("email")
+    def normalize_email(self, _, email: str) -> str:
+        return email.strip().lower()
+
+
+class SessionFields:
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     token_version: Mapped[int] = mapped_column(Integer)
     proof_hash: Mapped[str] = mapped_column(String(64))
     active_hash: Mapped[str] = mapped_column(String(64))
@@ -74,11 +96,29 @@ class RefreshSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class RefreshReceipt(Base):
-    __tablename__ = "refresh_receipts"
-    session_id: Mapped[str] = mapped_column(ForeignKey("refresh_sessions.id", ondelete="CASCADE"), primary_key=True)
+class RefreshSession(SessionFields, Base):
+    __tablename__ = "refresh_sessions"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+
+class AdminRefreshSession(SessionFields, Base):
+    __tablename__ = "admin_refresh_sessions"
+    admin_id: Mapped[int] = mapped_column(ForeignKey("admins.id", ondelete="CASCADE"), index=True)
+
+
+class ReceiptFields:
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     consumed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RefreshReceipt(ReceiptFields, Base):
+    __tablename__ = "refresh_receipts"
+    session_id: Mapped[str] = mapped_column(ForeignKey("refresh_sessions.id", ondelete="CASCADE"), primary_key=True)
+
+
+class AdminRefreshReceipt(ReceiptFields, Base):
+    __tablename__ = "admin_refresh_receipts"
+    session_id: Mapped[str] = mapped_column(ForeignKey("admin_refresh_sessions.id", ondelete="CASCADE"), primary_key=True)
 
 
 class Service(Base):
@@ -236,9 +276,19 @@ class Handoff(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
+    __table_args__ = (CheckConstraint(
+        "(actor_type IN ('owner', 'employee') AND user_id IS NOT NULL AND admin_id IS NULL AND legacy_user_id IS NULL) OR "
+        "(actor_type = 'admin' AND admin_id IS NOT NULL AND user_id IS NULL AND legacy_user_id IS NULL) OR "
+        "(actor_type = 'system' AND admin_id IS NULL AND user_id IS NULL AND legacy_user_id IS NULL) OR "
+        "(actor_type = 'legacy_user' AND legacy_user_id IS NOT NULL AND user_id IS NULL AND admin_id IS NULL)",
+        name="ck_audit_logs_actor",
+    ),)
     id: Mapped[int] = mapped_column(primary_key=True)
     business_id: Mapped[int | None] = mapped_column(Integer, index=True)
-    user_id: Mapped[int | None] = mapped_column(Integer)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", name="fk_audit_logs_user"))
+    admin_id: Mapped[int | None] = mapped_column(ForeignKey("admins.id", name="fk_audit_logs_admin"), index=True)
+    legacy_user_id: Mapped[int | None] = mapped_column(Integer)
+    actor_type: Mapped[str] = mapped_column(String(20), server_default="system")
     action: Mapped[str] = mapped_column(String(100))
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

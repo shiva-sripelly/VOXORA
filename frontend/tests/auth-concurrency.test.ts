@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createSession } from "@/features/session/session";
-import { admin, deferred, jwt, response } from "./auth-fixtures";
+import { owner, deferred, jwt, response } from "./auth-fixtures";
 
 it("ignores a delayed public login response after the next account signs in", async () => {
   const delayed = deferred<string>();
@@ -16,7 +16,7 @@ it("ignores a delayed public login response after the next account signs in", as
       return response(config, { token: freshToken });
     }
     expect(config.headers.get("Authorization")).toBe(`Bearer ${freshToken}`);
-    return response(config, admin);
+    return response(config, owner);
   });
   const first = session
     .authenticate({
@@ -32,8 +32,8 @@ it("ignores a delayed public login response after the next account signs in", as
   delayed.resolve(jwt(120));
   expect(await first).toMatchObject({ code: "cancelled" });
   expect(session.getSnapshot()).toMatchObject({
-    identity: admin,
-    scope: { kind: "platform" },
+    identity: owner,
+    scope: { kind: "tenant" },
   });
   session.signOut();
 });

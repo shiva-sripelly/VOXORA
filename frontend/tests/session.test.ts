@@ -15,6 +15,57 @@ import {
 afterEach(() => vi.useRealTimers());
 
 describe("session and API integration", () => {
+  it("restores both namespaces and signs out the platform without clearing tenant state", async () => {
+    const endpoints: string[] = [];
+    const adapter: Parameters<typeof createSession>[0] = async (config) => {
+      const path = config.url ?? "";
+      endpoints.push(path);
+      switch (path) {
+        case "/auth/refresh":
+        case "/admin/auth/refresh":
+          expect(config.headers.get("X-Voxora-Session")).toBe("1");
+          return response(config, { token: jwt() });
+        case "/auth/me":
+          return response(config, owner);
+        case "/admin/auth/me":
+          return response(config, { ...admin, id: owner.id });
+        case "/admin/auth/logout":
+          expect(config.headers.get("X-Voxora-Session")).toBe("1");
+          return response(config, { ok: true });
+        default:
+          throw new Error(`Unexpected endpoint ${path}`);
+      }
+    };
+    vi.stubGlobal("BroadcastChannel", undefined);
+    try {
+      const tenantSession = createSession(adapter, true);
+      const platformSession = createSession(adapter, true, "platform");
+      await vi.waitFor(() => {
+        expect(tenantSession.getSnapshot()).toMatchObject({
+          status: "authenticated",
+          scope: { kind: "tenant" },
+        });
+        expect(platformSession.getSnapshot()).toMatchObject({
+          status: "authenticated",
+          scope: { kind: "platform" },
+        });
+      });
+      const tenantCache = tenantSession.getSnapshot().queryClient;
+      const platformCache = platformSession.getSnapshot().queryClient;
+      tenantCache.setQueryData(["private"], "tenant");
+      platformCache.setQueryData(["private"], "platform");
+      await platformSession.signOutCurrent();
+      expect(platformSession.getSnapshot().status).toBe("anonymous");
+      expect(platformCache.getQueryData(["private"])).toBeUndefined();
+      expect(tenantSession.getSnapshot().status).toBe("authenticated");
+      expect(tenantCache.getQueryData(["private"])).toBe("tenant");
+      expect(endpoints).toContain("/admin/auth/logout");
+      expect(endpoints).not.toContain("/auth/logout");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("restores the browser session, refreshes once, and replays reads only", async () => {
     const token = (tag: string) =>
       `a.${btoa(JSON.stringify({ sub: "1", sid: "browser-family", exp: Math.ceil(Date.now() / 1000) + 120 }))}.${tag}`;
@@ -138,14 +189,16 @@ describe("session and API integration", () => {
     const session = createSession(async (config) => {
       requests++;
       if (requests === 1) return response(config, await slow.promise);
-      return response(config, admin);
+      return response(config, { ...owner, id: admin.id });
     });
     const earlier = session.establish(jwt()).catch((error: unknown) => error);
     await vi.waitFor(() => expect(requests).toBe(1));
     await session.establish(jwt(200));
     slow.resolve(owner);
     expect(await earlier).toMatchObject({ code: "cancelled" });
-    expect(session.getSnapshot()).toMatchObject({ identity: admin });
+    expect(session.getSnapshot()).toMatchObject({
+      identity: { ...owner, id: admin.id },
+    });
     session.signOut();
   });
 

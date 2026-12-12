@@ -27,8 +27,26 @@ type Audit = {
   action: string;
   business_id: number | null;
   user_id: number | null;
+  admin_id: number | null;
+  legacy_user_id: number | null;
+  actor_type: "admin" | "owner" | "employee" | "system" | "legacy_user";
   at: string;
 };
+
+function auditActor(item: Audit) {
+  switch (item.actor_type) {
+    case "admin":
+      return `Administrator #${item.admin_id}`;
+    case "owner":
+      return `Owner #${item.user_id}`;
+    case "employee":
+      return `Employee #${item.user_id}`;
+    case "legacy_user":
+      return `Legacy user #${item.legacy_user_id}`;
+    case "system":
+      return "System";
+  }
+}
 const groups = [
   {
     label: "Platform",
@@ -222,7 +240,7 @@ export function AdminAudit() {
     query.data
       ?.map((item, index) => ({ ...item, index }))
       .filter((item) =>
-        [item.action, item.business_id, item.user_id].some(
+        [item.action, item.business_id, auditActor(item)].some(
           (value) =>
             value !== null && String(value).toLowerCase().includes(term),
         ),
@@ -240,7 +258,7 @@ export function AdminAudit() {
             <Input
               type="search"
               value={search}
-              placeholder="Action, business ID, or user ID"
+              placeholder="Action, business ID, or actor"
               onChange={(event) => {
                 setSearch(event.target.value);
                 pages.setPage(1);
@@ -253,18 +271,13 @@ export function AdminAudit() {
             <>
               <Table
                 label="Audit logs"
-                columns={[
-                  "Action",
-                  "Business ID",
-                  "User ID",
-                  "Timestamp (UTC)",
-                ]}
+                columns={["Action", "Business ID", "Actor", "Timestamp (UTC)"]}
                 rows={pages.visible.map((item) => ({
                   key: item.index,
                   cells: [
                     item.action,
                     item.business_id ?? "—",
-                    item.user_id ?? "—",
+                    auditActor(item),
                     businessTime(item.at, "UTC"),
                   ],
                 }))}

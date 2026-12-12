@@ -11,7 +11,15 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Missing application root.");
 
 const router = createBrowserRouter([
-  { path: "*", element: <App session={createSession()} /> },
+  {
+    path: "*",
+    element: (
+      <App
+        session={createSession()}
+        platformSession={createSession(undefined, undefined, "platform")}
+      />
+    ),
+  },
 ]);
 createRoot(root).render(
   <StrictMode>

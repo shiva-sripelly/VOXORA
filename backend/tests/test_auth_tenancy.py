@@ -1,5 +1,5 @@
 from app.db import SessionLocal
-from app.models import Role, User
+from app.models import Admin, Role, User
 from app.security import hash_password
 from tests.conftest import make_tenant
 
@@ -50,9 +50,9 @@ def test_non_admin_cannot_access_admin(client, tenant):
 
 def test_admin_can(client, tenant):
     with SessionLocal() as db:
-        db.add(User(email="root@e.com", password_hash=hash_password("admin-password-1"), role=Role.admin.value))
+        db.add(Admin(email="root@e.com", password_hash=hash_password("admin-password-1")))
         db.commit()
-    tok = client.post("/api/auth/login", json={"email": "root@e.com", "password": "admin-password-1"}).json()["token"]
+    tok = client.post("/api/admin/auth/login", json={"email": "root@e.com", "password": "admin-password-1"}).json()["token"]
     assert client.get("/api/admin/businesses", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
 
 

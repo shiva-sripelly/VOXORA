@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .config import settings, validate_security_settings
 from .db import Base, engine, get_db
 from .deps import check_redis_health
+from .routers.admin_auth import router as admin_auth_router
 from .routers.api import router, webhook_router
 from .routers.escalations import router as escalations_router
 from .routers.operations import router as operations_router
@@ -40,6 +41,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="AI Voice Receptionist API", version="0.1.0", lifespan=lifespan)
 app.include_router(router, prefix="/api")
+app.include_router(admin_auth_router, prefix="/api")
 app.include_router(webhook_router, prefix="/api")
 app.include_router(voice_router, prefix="/api")
 app.include_router(voice_worker_router, prefix="/api")
@@ -49,7 +51,7 @@ app.include_router(operations_router, prefix="/api")
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
-    if not request.url.path.startswith("/api/auth/"):
+    if not request.url.path.startswith(("/api/auth/", "/api/admin/auth/")):
         return await request_validation_exception_handler(request, exc)
     # Pydantic's raw input can be a password or the entire authentication body.
     detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]

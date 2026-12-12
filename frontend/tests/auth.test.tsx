@@ -19,6 +19,8 @@ import {
 function open(path: string, adapter: AxiosAdapter, state?: unknown) {
   const session = createSession(
     async (config) => dashboardFixture(config) ?? adapter(config),
+    false,
+    path === "/admin/login" ? "platform" : "tenant",
   );
   const view = render(
     <MemoryRouter initialEntries={[{ pathname: path, state }]}>
@@ -100,8 +102,10 @@ describe("auth forms and redirects", () => {
     "routes the resolved role and excludes an unsafe return URL",
     async (identity, title) => {
       const token = jwt();
+      const platform = identity.role === "admin";
+      const prefix = platform ? "/admin/auth" : "/auth";
       const adapter = vi.fn<AxiosAdapter>(async (config) => {
-        if (config.url === "/auth/login") {
+        if (config.url === `${prefix}/login`) {
           expect(JSON.parse(config.data)).toEqual({
             email: "user@example.test",
             password: "example-password",
@@ -109,11 +113,13 @@ describe("auth forms and redirects", () => {
           expect(config.headers.has("Authorization")).toBe(false);
           return response(config, { token });
         }
-        expect(config.url).toBe("/auth/me");
+        expect(config.url).toBe(`${prefix}/me`);
         expect(config.headers.get("Authorization")).toBe(`Bearer ${token}`);
         return response(config, identity);
       });
-      const app = open("/login", adapter, { returnTo: "//outside.example" });
+      const app = open(platform ? "/admin/login" : "/login", adapter, {
+        returnTo: "//outside.example",
+      });
       const { user, submit } = await fillLogin();
       await user.click(submit);
       if (identity.role === "admin" || identity.business_id !== null)
@@ -277,10 +283,10 @@ describe("auth forms and redirects", () => {
   });
 
   it("redirects an already authenticated visitor out of the registration screen", async () => {
-    const app = open("/register", async (config) => response(config, admin));
+    const app = open("/register", async (config) => response(config, owner));
     await app.session.establish(jwt());
     expect(
-      await screen.findByRole("heading", { name: "Platform workspace" }),
+      await screen.findByRole("heading", { name: "Business workspace" }),
     ).toBeVisible();
     app.close();
   });

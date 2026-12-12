@@ -24,7 +24,7 @@ export async function requestSession(
 ) {
   if (request.kind !== "register") {
     const path =
-      request.kind === "admin-login" ? "/auth/admin/login" : "/auth/login";
+      request.kind === "admin-login" ? "/admin/auth/login" : "/auth/login";
     const data = await api.request<unknown, LoginInput>(path, {
       method: "POST",
       data: request.data,
@@ -52,8 +52,8 @@ export async function requestSession(
   return result.data;
 }
 
-export async function revokeSessions(api: ApiClient) {
-  const data = await api.request<unknown>("/auth/logout-all", {
+export async function revokeSessions(api: ApiClient, prefix: AuthPrefix) {
+  const data = await api.request<unknown>(`${prefix}/logout-all`, {
     method: "POST",
   });
   if (!z.object({ ok: z.literal(true) }).safeParse(data).success) {
@@ -73,8 +73,9 @@ const identitySchema = z.object({
 
 export type Identity = Readonly<z.infer<typeof identitySchema>>;
 export type Role = Identity["role"];
+export type AuthPrefix = "/auth" | "/admin/auth";
 
-export async function getIdentity(api: ApiClient) {
-  const data = await api.request<unknown>("/auth/me");
+export async function getIdentity(api: ApiClient, prefix: AuthPrefix) {
+  const data = await api.request<unknown>(`${prefix}/me`);
   return Object.freeze(identitySchema.parse(data));
 }
