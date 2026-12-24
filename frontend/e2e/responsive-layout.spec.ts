@@ -152,6 +152,7 @@ async function workspaceFixture(page: Page) {
       transcript_retention_days: 90,
     },
     "/business/readiness": { ready: false, missing: ["Verify phone"] },
+    "/voice/capabilities": { browser_configured: false, sip_configured: false },
     "/analytics/summary": {
       total_calls: 1,
       appointments_booked: 0,
@@ -181,6 +182,50 @@ async function workspaceFixture(page: Page) {
     return route.fulfill({ json: responses[path] ?? [] });
   });
 }
+
+test("voice visualization and permission denial preserve the session controls", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await workspaceFixture(page);
+  await context.addCookies([
+    { name: "voxora_session_hint", value: "1", url: baseURL! },
+  ]);
+  await page.goto("/app/studio");
+  await page.getByRole("button", { name: "Voice testing" }).click();
+  await expect(page.getByText(/Browser voice is unavailable/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Start voice session" }),
+  ).toBeDisabled();
+  await expect(page.locator(".voice-visual canvas")).toHaveAttribute(
+    "data-ready",
+    "true",
+  );
+  await page.route("**/api/voice/capabilities", (route) =>
+    route.fulfill({
+      json: { browser_configured: true, sip_configured: false },
+    }),
+  );
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () =>
+          Promise.reject(new DOMException("Denied", "NotAllowedError")),
+      },
+    }),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Voice testing" }).click();
+  await page.getByRole("checkbox", { name: /microphone processing/ }).check();
+  await page.getByRole("button", { name: "Start voice session" }).click();
+  await expect(
+    page.getByText(/Microphone permission was denied/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Text testing" }).click();
+  await expect(page.locator(".voice-visual")).toHaveCount(0);
+});
 
 test("tenant and platform screens reflow without document-level horizontal scrolling", async ({
   page,

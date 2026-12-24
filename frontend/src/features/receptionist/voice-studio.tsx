@@ -11,6 +11,7 @@ import { Panel, Feedback } from "@/features/portal/ui";
 import { ApiError } from "@/services/api/errors";
 import type { ApiClient } from "@/services/api/client";
 import { Transcript } from "./transcript";
+import { VoiceOrb, type Stage } from "@/components/visual/VoiceOrb";
 import type { ConversationEntry } from "./transcript";
 
 type VoiceSession = { call_id: number; url: string; token: string };
@@ -20,13 +21,6 @@ type Attempt = {
   callId?: number;
   timeout?: ReturnType<typeof setTimeout>;
 };
-type Stage =
-  | "Connecting"
-  | "Connected"
-  | "Listening"
-  | "Speaking"
-  | "Thinking"
-  | "Reconnecting";
 
 const endCall = (api: ApiClient, id: number) =>
   api.request<void>(`/voice/sessions/${id}`, { method: "DELETE" });
@@ -41,7 +35,8 @@ export default function VoiceStudio() {
   const [stage, setStage] = useState<Stage>();
   const [entries, setEntries] = useState<ConversationEntry[]>([]);
   const [muted, setMuted] = useState(false);
-  const [levels, setLevels] = useState([0, 0]);
+  const [levels, setLevels] = useState<[number, number]>([0, 0]);
+  const [disconnected, setDisconnected] = useState(false);
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [error, setError] = useState<unknown>();
   const attempt = useRef<Attempt>(null);
@@ -71,6 +66,7 @@ export default function VoiceStudio() {
     audioOutput.current?.replaceChildren();
     setLevels([0, 0]);
     setStage(undefined);
+    setDisconnected(true);
     setMuted(false);
     setPlaybackBlocked(false);
     setAcknowledged(false);
@@ -99,6 +95,7 @@ export default function VoiceStudio() {
     attempt.current = current;
     const live = () => attempt.current === current;
     setStage("Connecting");
+    setDisconnected(false);
     setEntries([]);
     setError(undefined);
     try {
@@ -271,6 +268,15 @@ export default function VoiceStudio() {
     <Panel title="Voice testing">
       <div className="portal-stack">
         <div ref={audioOutput} />
+        <VoiceOrb
+          stage={stage}
+          muted={muted}
+          blocked={playbackBlocked}
+          error={!!error || capabilities.isError}
+          disconnected={disconnected}
+          mic={muted ? 0 : levels[0]}
+          agent={levels[1]}
+        />
         {!stage ? (
           <>
             <label className="portal-inline">
@@ -296,14 +302,16 @@ export default function VoiceStudio() {
           </>
         ) : (
           <>
-            <p role="status">{stage}</p>
-            <label>
-              Microphone activity{" "}
-              <meter min={0} max={1} value={muted ? 0 : levels[0]} />
-            </label>
-            <label>
-              Receptionist activity <meter min={0} max={1} value={levels[1]} />
-            </label>
+            <div className="voice-meters">
+              <label>
+                Microphone activity{" "}
+                <meter min={0} max={1} value={muted ? 0 : levels[0]} />
+              </label>
+              <label>
+                Receptionist activity{" "}
+                <meter min={0} max={1} value={levels[1]} />
+              </label>
+            </div>
             <div className="portal-inline">
               <Button
                 variant="secondary"

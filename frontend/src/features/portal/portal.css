@@ -33,6 +33,9 @@
   margin: 0.8rem 0.55rem 0.3rem;
 }
 .portal-nav a {
+  transition:
+    background-color var(--duration-fast),
+    color var(--duration-fast);
   display: flex;
   align-items: center;
   gap: 0.65rem;
@@ -145,7 +148,12 @@
   gap: 0.75rem;
 }
 .portal-metrics .card {
+  transition: border-color var(--duration-fast);
+  border-top: 2px solid color-mix(in srgb, var(--primary) 45%, var(--border));
   padding: 0.9rem 0.95rem;
+}
+.portal-metrics .card:hover {
+  border-color: var(--primary);
 }
 .portal-metric-label {
   display: flex;

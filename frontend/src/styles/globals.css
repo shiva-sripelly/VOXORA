@@ -40,6 +40,9 @@
   --font-body: "Inter Variable", system-ui, sans-serif;
   --font-display: "Manrope Variable", system-ui, sans-serif;
   --duration-fast: 140ms;
+  --duration-reveal: 580ms;
+  --ease-enter: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --reveal-distance: 12px;
   --duration-spin: 900ms;
 }
 
@@ -521,6 +524,8 @@
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-fast: 0ms;
+    --duration-reveal: 0ms;
+    --reveal-distance: 0px;
   }
   .spinner {
     animation: none;

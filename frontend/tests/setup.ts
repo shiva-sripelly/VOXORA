@@ -17,4 +17,6 @@ Object.defineProperty(window, "matchMedia", {
 });
 
 afterEach(cleanup);
+// jsdom has no native drawing surface. Motion tests supply a context explicitly.
+HTMLCanvasElement.prototype.getContext = () => null;
 window.scrollTo = vi.fn();

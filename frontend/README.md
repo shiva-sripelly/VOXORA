@@ -32,6 +32,16 @@ Alternatively, run `set API_PROXY_TARGET=http://127.0.0.1:8000` before starting 
 
 If the deployment operator confirms the backend upload limit, use the public `VITE_KNOWLEDGE_MAX_UPLOAD_BYTES` variable for preflight validation. The backend enforces its own limit. Source defaults to 5,000,000 bytes but deployments can override it.
 
+## Motion and voice visualization
+
+The landing page imports the Voice Signal Vortex and Neural Constellation from `src/components/visual/`. The vortex projects three rotating particle layers and draws a procedural waveform. Its six-step illustrative call uses local data only. The constellation links nearby nodes and responds to a fine pointer. The hero pause button pauses both scenes and the demo. Marketing sections use `Reveal` and CSS transitions. The existing theme selector controls the surrounding surfaces and network colors.
+
+Receptionist Studio loads `VoiceOrb.tsx` with the Voice testing panel. Its liquid ribbons and waveform use the existing LiveKit agent attributes and active-speaker levels. Listening uses local activity and speaking uses agent activity. Thinking maps to Processing. The visualization applies a noise floor, clamps levels and smooths attack and decay. The status, consent, meters and session controls remain usable independently of the drawing surface. The orb pause control affects visuals only.
+
+`motion.tsx` coordinates visible Canvas 2D scenes through a shared frame queue. Resize and intersection observers handle sizing and visibility. The clock pauses when the tab is hidden and resumes without a large time jump. The network uses 26, 42 or 68 nodes and a lower resolution and update rate than the foreground. The vortex uses up to 1,050 particles on narrow canvases and 2,400 elsewhere. Sustained slow frames reduce the drawing budget to 70% and then 45%. Foreground pixel density is capped at 1.5 on small canvases and 2 elsewhere. Reduced motion renders still frames. CSS gradients provide fallbacks when a drawing surface is unavailable. Content remains visible without intersection support.
+
+Run `npm run test:run -- --maxWorkers=2` for the component and lifecycle tests. Run `npm run build` before `npm run test:e2e -- --workers=3` for Chromium desktop and mobile tests. The browser fixtures cover unavailable voice and denied microphone access. Live audio, SIP, SMS and handoff require separate provider acceptance. Frame rates depend on device and browser acceleration. Headless software rendering can fall below 60 FPS.
+
 ## Architecture
 
 - React, strict TypeScript, React Router, and Vite provide the SPA and lazy route bundles. `src/app/` owns application composition, the error boundary, and query defaults.

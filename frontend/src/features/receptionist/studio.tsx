@@ -417,7 +417,7 @@ export function Studio() {
           </Panel>
           <Panel
             title="Receptionist settings"
-            summary="Saved greeting, policies, and fallback contact. The backend can record escalations. Live call transfer is planned."
+            summary="Saved greeting, policies, and fallback contact. Browser voice requires configured providers. Phone calls require SIP routing and transfers require approved destinations. Live verification is pending."
           >
             <Load queries={[business]}>
               {business.data && <ReceptionistForm business={business.data} />}

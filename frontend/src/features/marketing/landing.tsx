@@ -14,16 +14,19 @@ import {
   Database,
   House,
   KeyRound,
-  Layers3,
   MessageSquareText,
   Phone,
   Scissors,
   Settings2,
   ShieldCheck,
   Stethoscope,
-  UserRound,
-  Workflow,
+  Pause,
+  Play,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { NeuralCanvas } from "@/components/visual/NeuralCanvas";
+import { VoiceSignalVortex } from "@/components/visual/VoiceSignalVortex";
+import { Reveal, useReducedMotion } from "@/components/visual/motion";
 import { Accordion } from "radix-ui";
 import { Link } from "react-router";
 import { ButtonLink } from "@/components/ui/fields";
@@ -64,29 +67,34 @@ const capabilities = [
 
 const steps = [
   [
-    UserRound,
-    "Create a business account",
-    "Register a business and its owner account.",
+    Phone,
+    "Incoming call",
+    "A customer calls a number mapped to your business.",
   ],
   [
-    Settings2,
-    "Configure your receptionist",
-    "Set a greeting and define how your business operates.",
-  ],
-  [
-    Layers3,
-    "Add knowledge and services",
-    "Provide business documents and appointment details.",
+    AudioLines,
+    "Listen",
+    "Your receptionist greets the caller and receives their request.",
   ],
   [
     MessageSquareText,
-    "Test a conversation",
-    "Review responses in the text-based simulator.",
+    "Understand",
+    "The AI identifies the intent and asks for missing details.",
   ],
   [
-    ShieldCheck,
-    "Check activation readiness",
-    "See which business setup requirements are complete.",
+    BookOpenText,
+    "Look up",
+    "It checks your business knowledge or available time slots.",
+  ],
+  [
+    CalendarDays,
+    "Act",
+    "It answers a question, takes a message or books a confirmed slot.",
+  ],
+  [
+    ClipboardList,
+    "Record",
+    "Your team can review the transcript and resulting records.",
   ],
 ] as const;
 
@@ -196,7 +204,7 @@ const faqs = [
   ],
   [
     "Does VOXORA currently support live AI phone calls?",
-    "Live conversational phone answering and human call transfer are planned. The current receptionist experience runs through text-based sessions.",
+    "Live conversational phone answering requires configured Twilio SIP, LiveKit and speech services. Human transfer also requires approved destinations. Browser voice testing requires a configured voice service. Live provider verification is pending.",
   ],
   [
     "How is business information separated?",
@@ -204,64 +212,122 @@ const faqs = [
   ],
 ] as const;
 
-function StudioPreview() {
-  const bars = [
-    9, 15, 25, 39, 19, 33, 48, 29, 57, 37, 17, 27, 47, 31, 12, 30, 44, 19, 28,
-    10, 17, 8,
-  ];
+const demo = [
+  ["Incoming call", "A customer calls to book a visit.", 0.45],
+  ["Listening", "Is there an opening tomorrow morning?", 0.85],
+  ["Processing", "Checking the team’s availability…", 0.24],
+  ["Responding", "There’s a slot at 10. Shall I book it?", 1],
+  ["Listening", "Yes, please.", 0.78],
+  ["Confirmed", "Your visit is booked for tomorrow at 10.", 0.55],
+] as const;
+
+function StudioPreview({
+  paused,
+  setPaused,
+  reduced,
+}: {
+  reduced: boolean;
+  paused: boolean;
+  setPaused: (value: boolean) => void;
+}) {
+  const [step, setStep] = useState(0);
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (paused) return;
+    let visible = !window.IntersectionObserver;
+    let timer: number | undefined;
+    const sync = () => {
+      window.clearInterval(timer);
+      if (visible && !document.hidden)
+        timer = window.setInterval(
+          () => setStep((i) => (i + 1) % demo.length),
+          4000,
+        );
+    };
+    const observer = window.IntersectionObserver
+      ? new IntersectionObserver(([entry]) => {
+          visible = !!entry?.isIntersecting;
+          sync();
+        })
+      : undefined;
+    observer?.observe(ref.current!);
+    document.addEventListener("visibilitychange", sync);
+    sync();
+    return () => {
+      observer?.disconnect();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [paused]);
+  const [state, message, level] = demo[step]!;
   return (
     <figure
+      ref={ref}
       className="studio-preview"
       aria-label="Illustrative Receptionist Studio preview"
     >
-      <div className="studio-top">
-        <span>
-          <Workflow size={17} aria-hidden /> Receptionist Studio
-        </span>
-        <span className="studio-label">Illustrative preview</span>
-      </div>
-      <div className="studio-preview-body">
-        <div className="studio-signal" aria-hidden="true">
-          <svg viewBox="0 0 260 80" width="260" height="80">
-            <path d="M0 40H260" />
-            {bars.map((height, index) => (
-              <line
-                key={index}
-                x1={index * 10.5 + 19}
-                x2={index * 10.5 + 19}
-                y1={40 - height / 2}
-                y2={40 + height / 2}
-              />
-            ))}
-          </svg>
+      <VoiceSignalVortex paused={paused} level={level} />
+      <figcaption>
+        <div>
+          <span className="demo-label">
+            Illustrative preview <span aria-hidden>·</span> {state}
+          </span>
+          <p>{message}</p>
         </div>
-        <div className="studio-caption">
-          <AudioLines size={14} aria-hidden /> Text conversation preview
-        </div>
-        <div className="sample-turn">
-          <span>Example caller</span>
-          <p>Can I ask about an appointment?</p>
-        </div>
-        <div className="sample-turn sample-turn--reply">
-          <span>Example receptionist</span>
-          <p>Of course. Which service are you interested in?</p>
-        </div>
-      </div>
+        {!reduced && (
+          <button
+            type="button"
+            aria-label={paused ? "Play animation" : "Pause animation"}
+            className="icon-button"
+            onClick={() => setPaused(!paused)}
+          >
+            {paused ? (
+              <Play aria-hidden size={16} />
+            ) : (
+              <Pause aria-hidden size={16} />
+            )}
+          </button>
+        )}
+      </figcaption>
     </figure>
   );
 }
 
+function lightCard(event: React.PointerEvent<HTMLElement>) {
+  if (
+    event.pointerType !== "mouse" ||
+    !window.matchMedia(
+      "(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)",
+    ).matches
+  )
+    return;
+  const card = event.currentTarget;
+  const rect = card.getBoundingClientRect();
+  card.style.setProperty(
+    "--x",
+    ((event.clientX - rect.left) / rect.width) * 100 + "%",
+  );
+  card.style.setProperty(
+    "--y",
+    ((event.clientY - rect.top) / rect.height) * 100 + "%",
+  );
+}
+
 export function HomeScreen() {
+  const reduced = useReducedMotion();
+  const [paused, setPaused] = useState(false);
+  const still = reduced || paused;
   return (
-    <>
-      <section className="marketing-hero">
+    <div className="marketing-home" data-paused={still}>
+      <section className="marketing-hero" data-paused={still}>
+        <NeuralCanvas paused={still} />
         <div className="page-container hero-grid">
           <div className="hero-content">
             <p className="marketing-kicker">
               <AudioLines size={16} aria-hidden /> AI receptionist for business
             </p>
             <h1>
-              Every Call. <span>Intelligently Handled.</span>
+              <span>Every Call.</span> <span>Intelligently Handled.</span>
             </h1>
             <p className="hero-description">
               Build an AI receptionist that understands your business, answers
@@ -278,179 +344,201 @@ export function HomeScreen() {
               </a>
             </div>
           </div>
-          <StudioPreview />
+          <StudioPreview
+            paused={still}
+            setPaused={setPaused}
+            reduced={reduced}
+          />
         </div>
       </section>
 
-      <section
-        className="page-container marketing-section"
-        id="product"
-        tabIndex={-1}
-      >
-        <p className="marketing-kicker">Product</p>
-        <h2>Business knowledge, ready for the next conversation.</h2>
-        <p className="section-intro">
-          Manage business information, appointments, and receptionist tests in
-          the VOXORA workspace.
-        </p>
-        <div className="capability-grid">
-          {capabilities.map(([Icon, title, description]) => (
-            <article key={title}>
-              <Icon aria-hidden />
-              <h3>{title}</h3>
-              <p>{description}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="marketing-tinted" id="how-it-works" tabIndex={-1}>
-        <div className="page-container marketing-section">
-          <p className="marketing-kicker">How it works</p>
-          <h2>From business setup to a test conversation.</h2>
-          <ol className="workflow-list">
-            {steps.map(([Icon, title, detail], index) => (
-              <li key={title}>
-                <div className="workflow-node">
-                  <Icon size={21} aria-hidden />
-                  <span aria-hidden="true">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                </div>
-                <h3>{title}</h3>
-                <p>{detail}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
-      <section className="page-container marketing-section showcase-section">
-        <div className="showcase-heading">
-          <div>
-            <p className="marketing-kicker">Workspace preview</p>
-            <h2>See how the pieces fit together.</h2>
-          </div>
+      <Reveal enabled={!still}>
+        <section
+          className="page-container marketing-section"
+          id="product"
+          tabIndex={-1}
+        >
+          <p className="marketing-kicker">Product</p>
+          <h2>Business knowledge, ready for the next conversation.</h2>
           <p className="section-intro">
-            Illustrative previews of the business workspace.
+            Manage business information, appointments, and receptionist tests in
+            the VOXORA workspace.
           </p>
-        </div>
-        <div className="showcase-grid">
-          {showcases.map(([Icon, title, description, rows], index) => (
-            <article key={title} className="showcase-item">
-              <div
-                className={`showcase-mock showcase-mock--${index}`}
-                aria-hidden="true"
-              >
-                <span className="showcase-icon">
-                  <Icon size={21} />
-                </span>
-                <div>
-                  {rows.map((row, index) => (
-                    <span
-                      key={row}
-                      className={`showcase-row showcase-row--${index}`}
-                    >
-                      {row}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="showcase-copy">
+          <div className="capability-grid">
+            {capabilities.map(([Icon, title, description]) => (
+              <article key={title} onPointerMove={lightCard}>
+                <Icon aria-hidden />
                 <h3>{title}</h3>
                 <p>{description}</p>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
+              </article>
+            ))}
+          </div>
+        </section>
+      </Reveal>
 
-      <section className="marketing-tinted" id="use-cases" tabIndex={-1}>
-        <div className="page-container marketing-section industry-section">
-          <div>
-            <p className="marketing-kicker">Use cases</p>
-            <h2>Built around the questions your business gets.</h2>
+      <Reveal enabled={!still}>
+        <section className="marketing-tinted" id="how-it-works" tabIndex={-1}>
+          <div className="page-container marketing-section">
+            <p className="marketing-kicker">How it works</p>
+            <h2>From the first ring to a recorded result.</h2>
             <p className="section-intro">
-              Examples of where a configured receptionist could help.
+              Example workflow with configured phone and voice services. Live
+              provider verification is pending.
+            </p>
+            <ol className="workflow-list">
+              {steps.map(([Icon, title, detail], index) => (
+                <li key={title}>
+                  <div className="workflow-node">
+                    <Icon size={21} aria-hidden />
+                    <span aria-hidden="true">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                  </div>
+                  <h3>{title}</h3>
+                  <p>{detail}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+      </Reveal>
+
+      <Reveal enabled={!still}>
+        <section className="page-container marketing-section showcase-section">
+          <div className="showcase-heading">
+            <div>
+              <p className="marketing-kicker">Workspace preview</p>
+              <h2>See how the pieces fit together.</h2>
+            </div>
+            <p className="section-intro">
+              Illustrative previews of the business workspace.
             </p>
           </div>
-          <div className="industry-grid">
-            {industries.map(([Icon, title, description]) => (
-              <article key={title}>
-                <Icon size={19} aria-hidden />
-                <div>
+          <div className="showcase-grid">
+            {showcases.map(([Icon, title, description, rows], index) => (
+              <article key={title} className="showcase-item">
+                <div
+                  className={`showcase-mock showcase-mock--${index}`}
+                  aria-hidden="true"
+                >
+                  <span className="showcase-icon">
+                    <Icon size={21} />
+                  </span>
+                  <div>
+                    {rows.map((row, index) => (
+                      <span
+                        key={row}
+                        className={`showcase-row showcase-row--${index}`}
+                      >
+                        {row}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="showcase-copy">
                   <h3>{title}</h3>
                   <p>{description}</p>
                 </div>
               </article>
             ))}
           </div>
-        </div>
-      </section>
+        </section>
+      </Reveal>
 
-      <section className="page-container marketing-section">
-        <div className="security-panel">
-          <div>
-            <p className="marketing-kicker">Business management</p>
-            <h2>Clear boundaries for every workspace.</h2>
+      <Reveal enabled={!still}>
+        <section className="marketing-tinted" id="use-cases" tabIndex={-1}>
+          <div className="page-container marketing-section industry-section">
+            <div>
+              <p className="marketing-kicker">Use cases</p>
+              <h2>Built around the questions your business gets.</h2>
+              <p className="section-intro">
+                Examples of where a configured receptionist could help.
+              </p>
+            </div>
+            <div className="industry-grid">
+              {industries.map(([Icon, title, description]) => (
+                <article key={title}>
+                  <Icon size={19} aria-hidden />
+                  <div>
+                    <h3>{title}</h3>
+                    <p>{description}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
           </div>
-          <div className="security-grid">
-            {security.map(([Icon, title, description]) => (
-              <article key={title}>
-                <Icon size={19} aria-hidden />
-                <h3>{title}</h3>
-                <p>{description}</p>
-              </article>
+        </section>
+      </Reveal>
+
+      <Reveal enabled={!still}>
+        <section className="page-container marketing-section">
+          <div className="security-panel">
+            <div>
+              <p className="marketing-kicker">Business management</p>
+              <h2>Clear boundaries for every workspace.</h2>
+            </div>
+            <div className="security-grid">
+              {security.map(([Icon, title, description]) => (
+                <article key={title}>
+                  <Icon size={19} aria-hidden />
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      </Reveal>
+
+      <Reveal enabled={!still}>
+        <section
+          className="page-container marketing-section faq-section"
+          id="faq"
+          tabIndex={-1}
+        >
+          <div>
+            <p className="marketing-kicker">FAQ</p>
+            <h2>Frequently asked questions</h2>
+          </div>
+          <Accordion.Root type="multiple" className="faq-list">
+            {faqs.map(([question, answer], index) => (
+              <Accordion.Item
+                key={question}
+                value={`faq-${index}`}
+                className="faq-item"
+              >
+                <Accordion.Header asChild>
+                  <h3>
+                    <Accordion.Trigger className="faq-trigger">
+                      {question}
+                      <ChevronDown size={18} aria-hidden />
+                    </Accordion.Trigger>
+                  </h3>
+                </Accordion.Header>
+                <Accordion.Content className="faq-answer">
+                  <p>{answer}</p>
+                </Accordion.Content>
+              </Accordion.Item>
             ))}
-          </div>
-        </div>
-      </section>
+          </Accordion.Root>
+        </section>
+      </Reveal>
 
-      <section
-        className="page-container marketing-section faq-section"
-        id="faq"
-        tabIndex={-1}
-      >
-        <div>
-          <p className="marketing-kicker">FAQ</p>
-          <h2>Frequently asked questions</h2>
-        </div>
-        <Accordion.Root type="multiple" className="faq-list">
-          {faqs.map(([question, answer], index) => (
-            <Accordion.Item
-              key={question}
-              value={`faq-${index}`}
-              className="faq-item"
-            >
-              <Accordion.Header asChild>
-                <h3>
-                  <Accordion.Trigger className="faq-trigger">
-                    {question}
-                    <ChevronDown size={18} aria-hidden />
-                  </Accordion.Trigger>
-                </h3>
-              </Accordion.Header>
-              <Accordion.Content className="faq-answer">
-                <p>{answer}</p>
-              </Accordion.Content>
-            </Accordion.Item>
-          ))}
-        </Accordion.Root>
-      </section>
-
-      <section className="marketing-cta">
-        <div className="page-container marketing-cta-inner">
-          <div>
-            <h2>Start with your business.</h2>
-            <p>Create an owner account for your VOXORA workspace.</p>
+      <Reveal enabled={!still}>
+        <section className="marketing-cta">
+          <div className="page-container marketing-cta-inner">
+            <div>
+              <h2>Start with your business.</h2>
+              <p>Create an owner account for your VOXORA workspace.</p>
+            </div>
+            <ButtonLink>
+              <Link to="/register">
+                Get Started <ArrowRight size={17} aria-hidden />
+              </Link>
+            </ButtonLink>
           </div>
-          <ButtonLink>
-            <Link to="/register">
-              Get Started <ArrowRight size={17} aria-hidden />
-            </Link>
-          </ButtonLink>
-        </div>
-      </section>
-    </>
+        </section>
+      </Reveal>
+    </div>
   );
 }
