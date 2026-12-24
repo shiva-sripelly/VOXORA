@@ -33,6 +33,7 @@ const tenantRoutes = new Set([
     "integrations",
     "customers",
     "leads",
+    "escalations",
     "services",
     "staff",
     "hours",

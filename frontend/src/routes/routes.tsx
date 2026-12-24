@@ -74,6 +74,11 @@ const Customers = lazy(() =>
     default: module.Customers,
   })),
 );
+const Escalations = lazy(() =>
+  import("@/features/portal/escalations").then((module) => ({
+    default: module.Escalations,
+  })),
+);
 const Leads = lazy(() =>
   import("@/features/portal/records").then((module) => ({
     default: module.Leads,
@@ -159,6 +164,7 @@ export function AppRoutes() {
             <Route path="integrations" element={<Integrations />} />
             <Route path="customers" element={<Customers />} />
             <Route path="leads" element={<Leads />} />
+            <Route path="escalations" element={<Escalations />} />
             <Route path="services" element={<Services />} />
             <Route path="staff" element={<Staff />} />
             <Route path="hours" element={<Hours />} />

@@ -114,7 +114,12 @@ export function Dashboard() {
                   : "Not activated"}
               </Badge>
               {readiness.data?.ready ? (
-                <p className="muted">All backend setup requirements are met.</p>
+                <p className="muted">
+                  Business setup is complete.{" "}
+                  {readiness.data.telephony_configured
+                    ? "Inbound routing is configured. Live verification is required."
+                    : "Inbound phone routing is not configured."}
+                </p>
               ) : (
                 <ul className="portal-list">
                   {readiness.data?.missing.map((item) => (

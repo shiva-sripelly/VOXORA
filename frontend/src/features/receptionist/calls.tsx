@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { Badge, Input } from "@/components/ui/fields";
-import { usePortalQuery, useTenantSession } from "@/features/portal/api";
+import { Badge, Input, Button } from "@/components/ui/fields";
+import { usePopup } from "@/components/ui/popups";
+import {
+  usePortalMutation,
+  usePortalQuery,
+  useTenantSession,
+} from "@/features/portal/api";
 import { privateQueryKey } from "@/features/session/session";
-import { Pagination, usePages } from "@/features/portal/pagination";
+import { Pagination } from "@/features/portal/pagination";
 import {
   Empty,
+  Feedback,
   Load,
   Panel,
   PortalField,
@@ -18,7 +24,6 @@ import { Transcript } from "./transcript";
 import "./receptionist.css";
 
 export function Calls() {
-  const calls = usePortalQuery("calls", readCalls);
   const { queryClient, scope } = useTenantSession();
   const viewKey = useMemo(
     () => privateQueryKey(scope, "call-history-view"),
@@ -35,39 +40,43 @@ export function Calls() {
   const [simulationsOnly, setSimulationsOnly] = useState(
     prior?.simulationsOnly ?? false,
   );
-  const term = search.trim().toLowerCase();
-  const rows =
-    calls.data?.filter(
-      (call) =>
-        (!status || call.status === status) &&
-        (!simulationsOnly || call.from === "web-test") &&
-        [
-          String(call.id),
-          call.from,
-          call.status,
-          call.outcome,
-          call.from === "web-test" ? "simulation" : null,
-        ].some((value) => value?.toLowerCase().includes(term)),
-    ) ?? [];
-  const pagination = usePages(rows, 15, prior?.page);
+  const [page, setPage] = useState(prior?.page ?? 1);
+  const [term, setTerm] = useState(search);
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const filters = {
+    q: term,
+    status,
+    simulations_only: simulationsOnly,
+    offset: (page - 1) * 15,
+  };
+  const calls = usePortalQuery(
+    "calls",
+    (api, signal) => readCalls(api, signal, filters),
+    [filters],
+  );
+  const rows = calls.data?.items ?? [];
+  const total = calls.data?.total ?? 0;
+  const last = Math.max(1, Math.ceil(total / 15));
+  if (calls.data && page > last) setPage(last);
   useEffect(() => {
     if (calls.data)
       queryClient.setQueryData(viewKey, {
         search,
         status,
         simulationsOnly,
-        page: pagination.page,
+        page,
       });
-  }, [
-    calls.data,
-    pagination.page,
-    queryClient,
-    search,
-    simulationsOnly,
-    status,
-    viewKey,
-  ]);
-  const statuses = [...new Set(calls.data?.map((call) => call.status))].sort();
+  }, [calls.data, page, queryClient, search, simulationsOnly, status, viewKey]);
+  const statuses = [
+    "completed",
+    "connecting",
+    "expired",
+    "failed",
+    "in_progress",
+  ];
 
   return (
     <>
@@ -80,11 +89,12 @@ export function Calls() {
           <PortalField label="Filter calls">
             <Input
               type="search"
+              maxLength={100}
               placeholder="ID, caller, status, or outcome"
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                pagination.setPage(1);
+                setPage(1);
               }}
             />
           </PortalField>
@@ -94,7 +104,7 @@ export function Calls() {
               value={status}
               onChange={(event) => {
                 setStatus(event.target.value);
-                pagination.setPage(1);
+                setPage(1);
               }}
             >
               <option value="">All statuses</option>
@@ -109,7 +119,7 @@ export function Calls() {
               checked={simulationsOnly}
               onChange={(event) => {
                 setSimulationsOnly(event.target.checked);
-                pagination.setPage(1);
+                setPage(1);
               }}
             />{" "}
             Simulations only
@@ -128,7 +138,7 @@ export function Calls() {
                   "Transcript entries",
                   "Details",
                 ]}
-                rows={pagination.visible.map((call) => ({
+                rows={rows.map((call) => ({
                   key: call.id,
                   cells: [
                     `#${call.id}`,
@@ -154,12 +164,17 @@ export function Calls() {
                   ],
                 }))}
               />
-              <Pagination {...pagination} total={rows.length} />
+              <Pagination
+                page={page}
+                last={last}
+                setPage={setPage}
+                total={total}
+              />
             </>
           ) : (
             <Empty
               label={
-                calls.data?.length
+                term || status || simulationsOnly
                   ? "No calls match the filters"
                   : "No calls recorded yet"
               }
@@ -172,6 +187,13 @@ export function Calls() {
 }
 
 export function CallTranscript() {
+  const { owner } = useTenantSession();
+  const popup = usePopup();
+  const remove = usePortalMutation(
+    (api, id: number) =>
+      api.request<void>(`/calls/${id}/transcript`, { method: "DELETE" }),
+    ["calls", "call-detail", "escalation-detail"],
+  );
   const { callId } = useParams();
   const id = callId && /^[1-9]\d*$/.test(callId) ? Number(callId) : 0;
   const valid = id > 0 && Number.isSafeInteger(id);
@@ -196,6 +218,27 @@ export function CallTranscript() {
               <Panel title="Call summary">
                 <div className="portal-stack">
                   <Badge>{detail.data.status}</Badge>
+                  {detail.data.from === "web-test" && <Badge>Simulation</Badge>}
+                  {detail.data.from && !detail.data.from.startsWith("web-") && (
+                    <p>Caller: {detail.data.from}</p>
+                  )}
+                  {detail.data.customer_id && (
+                    <Link
+                      to={"/app/customers?customer=" + detail.data.customer_id}
+                    >
+                      Customer #{detail.data.customer_id}
+                    </Link>
+                  )}
+                  {!!detail.data.appointments?.length && (
+                    <Link to="/app/appointments">
+                      Appointments: {detail.data.appointments.join(", ")}
+                    </Link>
+                  )}
+                  {!!detail.data.escalations?.length && (
+                    <Link to="/app/escalations">
+                      Escalations: {detail.data.escalations.join(", ")}
+                    </Link>
+                  )}
                   {detail.data.source && (
                     <p className="muted">
                       {detail.data.source === "sip"
@@ -215,10 +258,46 @@ export function CallTranscript() {
                 </div>
               </Panel>
               <Panel title="Transcript">
+                {owner &&
+                  !detail.data.deleted &&
+                  (detail.data.transcript.length > 0 ||
+                    detail.data.summary) && (
+                    <Button
+                      variant="secondary"
+                      disabled={remove.isPending}
+                      onClick={() =>
+                        popup({
+                          title: "Delete transcript?",
+                          description:
+                            "Permanently delete the transcript, summary and escalation context. Call metadata, appointments and separate lead messages remain.",
+                          tone: "warning",
+                          secondary: { label: "Cancel" },
+                          primary: {
+                            label: "Delete transcript",
+                            destructive: true,
+                            run: () => remove.mutate(id),
+                          },
+                        })
+                      }
+                    >
+                      Delete transcript
+                    </Button>
+                  )}
+                <Feedback
+                  inline
+                  error={remove.error}
+                  success={remove.isSuccess ? "Transcript deleted." : undefined}
+                />
                 {detail.data.transcript.length ? (
                   <Transcript entries={detail.data.transcript} />
                 ) : (
-                  <Empty label="No transcript entries yet" />
+                  <Empty
+                    label={
+                      detail.data.deleted
+                        ? "Transcript deleted or expired"
+                        : "No transcript entries yet"
+                    }
+                  />
                 )}
               </Panel>
             </div>

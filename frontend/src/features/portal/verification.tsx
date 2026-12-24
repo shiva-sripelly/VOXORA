@@ -390,8 +390,10 @@ export function Onboarding() {
                       : "Not activated"}
                   </Badge>
                   <p className="muted">
-                    Activation records backend readiness. Conversational phone
-                    answering is planned separately.
+                    Activation enables the business profile.{" "}
+                    {readiness.data.telephony_configured
+                      ? "An inbound route is configured. Verify live calling before use."
+                      : "No configured inbound route. Ask your operator to connect SIP and map a number to this business."}
                   </p>
                   {missing.length > 0 && (
                     <ul className="portal-list">

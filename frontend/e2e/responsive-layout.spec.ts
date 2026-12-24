@@ -153,6 +153,15 @@ async function workspaceFixture(page: Page) {
     },
     "/business/readiness": { ready: false, missing: ["Verify phone"] },
     "/voice/capabilities": { browser_configured: false, sip_configured: false },
+    "/analytics/trends": {
+      rows: [],
+      outcomes: {},
+      average_duration: null,
+      timezone: "UTC",
+    },
+    "/integrations/readiness": {
+      Database: { status: "available", guidance: "SQLite" },
+    },
     "/analytics/summary": {
       total_calls: 1,
       appointments_booked: 0,
@@ -171,7 +180,7 @@ async function workspaceFixture(page: Page) {
     "/business/staff": [
       { id: 1, name: "Casey", available_for_transfer: false },
     ],
-    "/calls": [call],
+    "/calls": { items: [call], total: 1 },
     "/calls/7": call,
     "/knowledge/retrieval": { engine: "lexical", max_upload_bytes: 5000000 },
     "/admin/businesses": [{ id: 31, name: businessName, active: false }],
@@ -256,6 +265,7 @@ test("tenant and platform screens reflow without document-level horizontal scrol
       "/app/appointments",
       "/app/customers",
       "/app/leads",
+      "/app/escalations",
       "/app/analytics",
       "/app/onboarding",
       "/app/services",

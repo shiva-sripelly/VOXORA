@@ -48,7 +48,12 @@ type SearchHit = {
   source: string;
   text: string;
 };
-const refreshKeys = ["knowledge", "knowledge-search", "readiness"] as const;
+const refreshKeys = [
+  "knowledge",
+  "knowledge-search",
+  "business",
+  "readiness",
+] as const;
 const indexDocument = (api: ApiClient, id: number) =>
   api.request<{ ok: true }>(`/knowledge/docs/${id}/reindex`, {
     method: "POST",

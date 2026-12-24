@@ -10,7 +10,15 @@ import {
   useTenantSession,
 } from "./api";
 import type { Escalation } from "./api";
-import { Empty, Feedback, Load, Panel, PortalField, Table } from "./ui";
+import {
+  Empty,
+  Feedback,
+  Load,
+  Panel,
+  PortalField,
+  Table,
+  PortalHeading,
+} from "./ui";
 
 type Change = { status?: "open" | "resolved"; staff_id?: number | null };
 const update = (api: ApiClient, input: { id: number; change: Change }) =>
@@ -37,114 +45,137 @@ export function Escalations() {
   );
   const item = detail.data;
   return (
-    <Panel title="Escalations">
-      <div className="portal-stack">
-        <Load queries={[list]}>
-          {list.data?.length ? (
-            <Table
-              label="Escalation queue"
-              columns={["Reason", "Status", "Handoff", "Details"]}
-              rows={list.data.map((row) => ({
-                key: row.id,
-                cells: [
-                  row.reason,
-                  <Badge>{row.status}</Badge>,
-                  row.handoff_status ?? "Follow-up",
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      change.reset();
-                      setSelected(row.id);
-                    }}
-                  >
-                    View escalation #{row.id}
-                  </Button>,
-                ],
-              }))}
-            />
-          ) : (
-            <Empty label="No escalations yet" />
-          )}
-        </Load>
-        {selected && (
-          <Load queries={[detail]}>
-            {item && (
-              <div className="portal-stack">
-                <BackButton onBack={() => setSelected(undefined)} />
-                <strong>{item.reason}</strong>
-                <p className="muted">
-                  {new Date(item.created_at).toLocaleString()}
-                </p>
-                {item.context && <p>{item.context}</p>}
-                {item.call_id && (
-                  <Link to={`/app/calls/${item.call_id}`}>
-                    View related call
-                  </Link>
-                )}
-                {item.messages?.map((message) => (
-                  <p key={message.id}>{message.summary}</p>
-                ))}
-                {owner && (
-                  <div className="portal-inline">
-                    <PortalField label="Assigned staff">
-                      <select
-                        value={item.staff_id ?? ""}
-                        disabled={change.isPending || !staff.data}
-                        onChange={(event) =>
+    <>
+      <PortalHeading
+        title="Escalations"
+        summary="Review requests for human assistance and transfer outcomes."
+      />
+      <Panel title="Follow-up queue">
+        <div className="portal-stack">
+          <Load queries={[list]}>
+            {list.data?.length ? (
+              <Table
+                label="Escalation queue"
+                columns={["Reason", "Status", "Handoff", "Details"]}
+                rows={list.data.map((row) => ({
+                  key: row.id,
+                  cells: [
+                    row.reason,
+                    <Badge>{row.status}</Badge>,
+                    row.handoff_status ?? "Follow-up",
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        change.reset();
+                        setSelected(row.id);
+                      }}
+                    >
+                      View escalation #{row.id}
+                    </Button>,
+                  ],
+                }))}
+              />
+            ) : (
+              <Empty label="No escalations yet" />
+            )}
+          </Load>
+          {selected && (
+            <Load queries={[detail]}>
+              {item && (
+                <div className="portal-stack">
+                  <BackButton onBack={() => setSelected(undefined)} />
+                  <strong>{item.reason}</strong>
+                  <p>
+                    Assigned staff:{" "}
+                    {staff.data?.find((member) => member.id === item.staff_id)
+                      ?.name ??
+                      (item.staff_id
+                        ? "Staff #" + item.staff_id
+                        : "Unassigned")}
+                  </p>
+                  <Feedback inline error={staff.error} />
+                  <p className="muted">
+                    {new Date(item.created_at).toLocaleString()}
+                  </p>
+                  {item.context && <p>{item.context}</p>}
+                  {item.call_id && (
+                    <Link to={`/app/calls/${item.call_id}`}>
+                      View related call
+                    </Link>
+                  )}
+                  {item.messages?.map((message) => (
+                    <p key={message.id}>{message.summary}</p>
+                  ))}
+                  {owner && (
+                    <div className="portal-inline">
+                      <PortalField label="Assigned staff">
+                        <select
+                          value={item.staff_id ?? ""}
+                          disabled={change.isPending || !staff.data}
+                          onChange={(event) =>
+                            change.mutate({
+                              id: item.id,
+                              change: {
+                                staff_id: event.target.value
+                                  ? Number(event.target.value)
+                                  : null,
+                              },
+                            })
+                          }
+                        >
+                          <option value="">Unassigned</option>
+                          {staff.data
+                            ?.filter(
+                              (member) =>
+                                member.active !== false ||
+                                member.id === item.staff_id,
+                            )
+                            .map((member) => (
+                              <option value={member.id} key={member.id}>
+                                {member.name}
+                              </option>
+                            ))}
+                        </select>
+                      </PortalField>
+                      <Button
+                        variant="secondary"
+                        disabled={change.isPending}
+                        onClick={() =>
                           change.mutate({
                             id: item.id,
                             change: {
-                              staff_id: event.target.value
-                                ? Number(event.target.value)
-                                : null,
+                              status:
+                                item.status === "resolved"
+                                  ? "open"
+                                  : "resolved",
                             },
                           })
                         }
                       >
-                        <option value="">Unassigned</option>
-                        {staff.data?.map((member) => (
-                          <option value={member.id} key={member.id}>
-                            {member.name}
-                          </option>
-                        ))}
-                      </select>
-                    </PortalField>
-                    <Button
-                      variant="secondary"
-                      disabled={change.isPending}
-                      onClick={() =>
-                        change.mutate({
-                          id: item.id,
-                          change: {
-                            status:
-                              item.status === "resolved" ? "open" : "resolved",
-                          },
-                        })
-                      }
-                    >
-                      {item.status === "resolved"
-                        ? "Reopen escalation"
-                        : "Resolve escalation"}
-                    </Button>
-                  </div>
-                )}
-                <Feedback
-                  error={change.error}
-                  success={
-                    change.isSuccess
-                      ? change.variables?.change.status === "resolved"
-                        ? "Escalation resolved."
-                        : change.variables?.change.status === "open"
-                          ? "Escalation reopened."
-                          : "Escalation assignment updated."
-                      : undefined
-                  }
-                />
-              </div>
-            )}
-          </Load>
-        )}
-      </div>
-    </Panel>
+                        {item.status === "resolved"
+                          ? "Reopen escalation"
+                          : "Resolve escalation"}
+                      </Button>
+                    </div>
+                  )}
+                  <Feedback
+                    error={change.error}
+                    success={
+                      change.isSuccess
+                        ? change.variables?.change.status === "resolved"
+                          ? "Escalation resolved."
+                          : change.variables?.change.status === "open"
+                            ? "Escalation reopened."
+                            : "Escalation assignment updated."
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+            </Load>
+          )}
+        </div>
+      </Panel>
+    </>
   );
 }

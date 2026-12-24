@@ -42,9 +42,21 @@ def test_otp_endpoints_enforce_auth_rate_limit(client, tenant, monkeypatch):
     monkeypatch.setattr(settings, "twilio_account_sid", "AC" + "a" * 32)
     monkeypatch.setattr(settings, "twilio_auth_token", "fixture-token")
     monkeypatch.setattr(settings, "twilio_from_number", "+15550009999")
+    from app.routers import api
+    from datetime import datetime, timedelta, timezone
+
+    class Clock(datetime):
+        offset = 0
+        @classmethod
+        def now(cls, tz=timezone.utc):
+            return datetime.now(tz) + timedelta(seconds=cls.offset)
+
+    monkeypatch.setattr(api, "datetime", Clock)
     with patch("app.services.phone.send_verification_sms", return_value=None):
         assert client.post("/api/business/phone/verification/request", headers=tenant["h"]).status_code == 200
+        Clock.offset = 61
         assert client.post("/api/business/phone/verification/request", headers=tenant["h"]).status_code == 200
+        Clock.offset = 122
         assert client.post("/api/business/phone/verification/request", headers=tenant["h"]).status_code == 429
 
 

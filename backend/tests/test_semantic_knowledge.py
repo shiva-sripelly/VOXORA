@@ -119,7 +119,7 @@ def test_legacy_document_and_atomic_embedding_failure(client, tenant, semantic, 
     assert snapshot[0]["version"] == 2 and snapshot[0]["index_status"] == "ready"
     semantic.fail = True
     for route in (reindex, docs):
-        response = client.post(route, headers=headers, json=data)
+        response = client.post(route, headers=headers, json={**data, "text": data["text"] + " New material."})
         assert response.status_code == 503
         assert response.json() == {"detail": "Knowledge embedding service unavailable"}
     assert client.get(docs, headers=headers).json() == snapshot

@@ -1,3 +1,4 @@
+import { conversationQueries } from "./api";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowRight, AudioLines, Send } from "lucide-react";
 import { Link } from "react-router";
@@ -125,16 +126,7 @@ function Simulator() {
       setUncertain(pending);
       await reconcile(call.id, pending);
     } finally {
-      refresh([
-        "calls",
-        "call-detail",
-        "summary",
-        "knowledge-gaps",
-        "appointments",
-        "availability",
-        "customers",
-        "leads",
-      ]);
+      refresh(conversationQueries);
       setPendingText("");
       lock.current = false;
       setBusy(undefined);
@@ -148,16 +140,7 @@ function Simulator() {
     try {
       await reconcile(call.id, uncertain);
     } finally {
-      refresh([
-        "calls",
-        "call-detail",
-        "summary",
-        "knowledge-gaps",
-        "appointments",
-        "availability",
-        "customers",
-        "leads",
-      ]);
+      refresh(conversationQueries);
       lock.current = false;
       setBusy(undefined);
     }

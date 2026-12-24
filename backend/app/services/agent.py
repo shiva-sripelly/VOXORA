@@ -322,11 +322,29 @@ class RuleBrain:
     def decide(self, text: str, state: dict, b: Business, services: list[Service]) -> Action | None:
         if HUMAN.search(text):
             return Action("escalate", {"reason": "caller requested a human"})
+        message = re.fullmatch(r"(?:please )?(?:leave|take|send|record) (?:a |my )?message(?:[: ,]+(.+))?", text.strip(), re.I)
+        if message or state.get("flow") == "message":
+            content = message.group(1) if message else text
+            state.pop("booking", None)
+            if not content:
+                state["flow"] = "message"
+                return Action("take_message", {})
+            state.pop("flow", None)
+            return Action("take_message", {"message": content})
         tz = ZoneInfo(b.timezone)
         bk = state.setdefault("booking", {})
         if not isinstance(bk, dict):
             bk = {}
             state["booking"] = bk
+        if re.search(r"\b(?:reschedule|move my appointment)\b", text, re.I) or state.get("flow") == "reschedule":
+            state["flow"] = "reschedule"
+            if m := re.search(r"(?:number|id|#)\s*(\d+)\b", text, re.I):
+                bk["appointment_id"] = int(m.group(1))
+            if d := _parse_date(text, tz):
+                bk["date"] = d.isoformat()
+            if t := _parse_time(text):
+                bk["time"] = t
+            return Action("reschedule_appointment", dict(bk))
         in_flow = state.get("flow") == "book"
         if BOOK.search(text) and not CANCEL.search(text) or in_flow:
             state["flow"] = "book"
@@ -378,13 +396,14 @@ class Receptionist:
         self.allow_fallback = allow_fallback
         self.voice = voice
         self.voice_confirmed = False
+        self.require_confirmation = voice
 
     def _active_state(self, client_state: dict) -> dict:
         if self.call is not None:
             # Server-side call session_state is authoritative when call_id is present.
             state = copy.deepcopy(self.call.session_state or {})
         else:
-            state = copy.deepcopy(client_state or {})
+            state = {k: v for k, v in client_state.items() if k in {"booking", "flow"}}
         state.pop("business_id", None)
         return state
 
@@ -413,10 +432,10 @@ class Receptionist:
     def _resolve_service(self, service_id: int | None, service_name: str | None) -> Service | None:
         if service_id is not None:
             svc = self.db.get(Service, service_id)
-            return svc if svc and svc.business_id == self.b.id else None
+            return svc if svc and svc.business_id == self.b.id and svc.active else None
         if service_name:
             target = service_name.strip().lower()
-            services = self.db.scalars(select(Service).where(Service.business_id == self.b.id)).all()
+            services = self.db.scalars(select(Service).where(Service.business_id == self.b.id, Service.active.is_(True))).all()
             return next((s for s in services if s.name.lower() == target), None) or next(
                 (s for s in services if target in s.name.lower()), None
             )
@@ -439,7 +458,7 @@ class Receptionist:
             return {"ok": False, "error": f"Invalid arguments for {tool_name}: {exc.errors()[0]['msg']}"}, False
 
         appointment = None
-        if self.voice and tool_name in {"reschedule_appointment", "cancel_appointment"}:
+        if self.require_confirmation and tool_name in {"reschedule_appointment", "cancel_appointment"}:
             match = self.db.execute(select(Appointment, Customer).join(
                 Customer, Appointment.customer_id == Customer.id,
             ).where(
@@ -449,13 +468,15 @@ class Receptionist:
             if not match:
                 return {"ok": False, "error": "Active appointment not found"}, False
             appointment, customer = match
-            if self.call.voice_source == "sip" and appointment.id != state.get("last_voice_appointment"):
+            if self.call and self.call.voice_source == "sip" and appointment.id != state.get("last_voice_appointment"):
                 caller = state.get("voice_caller")
                 expected = phone.voice_caller_hash(self.b.id, customer.phone)
                 if not caller or not expected or not hmac.compare_digest(caller, expected):
                     return {"ok": False, "error": "Caller verification required"}, False
 
-        if self.voice and tool_name in APPOINTMENT_WRITES and not self.voice_confirmed:
+        if self.require_confirmation and tool_name in APPOINTMENT_WRITES and not self.voice_confirmed:
+            if not self.call:
+                return {"ok": False, "error": "Start a saved conversation to confirm changes"}, False
             if "voice_pending" in state:
                 return {"ok": False, "error": "One appointment change can be confirmed at a time"}, False
             if tool_name == "book_appointment":
@@ -472,7 +493,11 @@ class Receptionist:
                     details = f"cancel the appointment on {current}"
                 else:
                     details = f"move the appointment on {current} to {args.date} at {args.time}"
+            if tool_name == "book_appointment":
+                args.service_id = service.id
+                args.service_name = None
             state["voice_pending"] = {"tool": tool_name, "args": args.model_dump(mode="json"),
+                                      "heard": not self.voice,
                                       "prompt": f"Please confirm. Should I {details}? Say yes to confirm."}
             return {"ok": True, "confirmation_required": True}, False
 
@@ -493,7 +518,7 @@ class Receptionist:
         if tool_name == "check_availability":
             svc = self._resolve_service(args.service_id, args.service_name)
             if not svc:
-                names = [s.name for s in self.db.scalars(select(Service).where(Service.business_id == self.b.id))]
+                names = [s.name for s in self.db.scalars(select(Service).where(Service.business_id == self.b.id, Service.active.is_(True)))]
                 return {"ok": False, "error": "Service not found in this business", "available_services": names}, False
             slots = scheduling.available_slots(self.db, self.b, svc, args.date)
             return {
@@ -529,9 +554,12 @@ class Receptionist:
                     svc,
                     match["staff_id"],
                     want,
+                    call_id=self.call.id if self.call else None,
                 )
             except scheduling.BookingError as exc:
                 return {"ok": False, "booked": False, "error": str(exc)}, False
+            if self.call:
+                self.call.customer_id = appt.customer_id
             state.pop("flow", None)
             state["booking"] = {}
             return {
@@ -548,6 +576,8 @@ class Receptionist:
             try:
                 want = scheduling._resolve_local_dt(start_naive, ZoneInfo(self.b.timezone))
                 new_appt = scheduling.reschedule(self.db, self.b, args.appointment_id, want)
+                if self.call:
+                    self.call.customer_id = new_appt.customer_id
             except scheduling.BookingError as exc:
                 return {"ok": False, "rescheduled": False, "error": str(exc)}, False
             return {
@@ -560,7 +590,9 @@ class Receptionist:
 
         if tool_name == "cancel_appointment":
             try:
-                scheduling.cancel(self.db, self.b, args.appointment_id)
+                cancelled = scheduling.cancel(self.db, self.b, args.appointment_id)
+                if self.call:
+                    self.call.customer_id = cancelled.customer_id
             except scheduling.BookingError:
                 return {"ok": False, "cancelled": False, "error": "Active appointment not found in this business"}, False
             return {"ok": True, "cancelled": True, "appointment_id": args.appointment_id}, True
@@ -572,7 +604,13 @@ class Receptionist:
             if args.caller_phone:
                 parts.append(f"Phone: {args.caller_phone}")
             lead = Lead(business_id=self.b.id, source="call", summary=" | ".join(parts)[:500],
+                        customer_id=self.call.customer_id if self.call else None,
                         call_id=self.call.id if self.call else None)
+            if self.call:
+                prior = self.db.scalar(select(Lead).where(Lead.business_id == self.b.id,
+                                      Lead.call_id == self.call.id, Lead.summary == lead.summary))
+                if prior:
+                    return {"ok": True, "saved": True, "lead_id": prior.id}, False
             self.db.add(lead)
             self.db.commit()
             return {"ok": True, "saved": True, "lead_id": lead.id}, False
@@ -582,7 +620,7 @@ class Receptionist:
             if self.voice:
                 return {"ok": True, "escalated": True, "transfer_available": False}, False
             staff = self.db.scalars(
-                select(Staff).where(Staff.business_id == self.b.id, Staff.available_for_transfer == True)  # noqa: E712
+                select(Staff).where(Staff.business_id == self.b.id, Staff.active.is_(True), Staff.available_for_transfer == True)  # noqa: E712
             ).first()
             return {"ok": True, "escalated": True, "transfer_available": bool(staff)}, False
 
@@ -616,6 +654,7 @@ class Receptionist:
         availability_found = False
         final_reply: str | None = None
 
+        executed = set()
         for _ in range(MAX_TOOL_ROUNDS):
             try:
                 resp = provider.complete(
@@ -627,7 +666,7 @@ class Receptionist:
                     max_retries=settings.llm_max_retries,
                 )
             except LLMError:
-                if confirmed_appointment:
+                if confirmed_appointment or executed:
                     break
                 raise
             if not resp.tool_calls:
@@ -653,9 +692,13 @@ class Receptionist:
             for tc in resp.tool_calls:
                 last_tool = tc.name if tc.name in TOOLS else last_tool
                 appointment_attempted = appointment_attempted or tc.name in APPOINTMENT_WRITES
-                if tc.name in TOOLS - READ_ONLY_TOOLS and (knowledge_turn or confirmed_appointment):
+                if tc.name in executed:
+                    result, did_confirm = {"ok": False, "error": "Already attempted in this turn"}, False
+                elif tc.name in TOOLS - READ_ONLY_TOOLS and (knowledge_turn or confirmed_appointment or "voice_pending" in state):
                     result, did_confirm = {"ok": False, "error": "This write must be requested in a separate turn"}, False
                 else:
+                    if tc.name in TOOLS - READ_ONLY_TOOLS:
+                        executed.add(tc.name)
                     result, did_confirm = self._execute_llm_tool(tc.name, tc.arguments, state, text)
                 caller_unverified = caller_unverified or result.get("error") == "Caller verification required"
                 callback_recorded = callback_recorded or (tc.name == "escalate" and bool(result.get("escalated")))
@@ -677,13 +720,13 @@ class Receptionist:
                         "content": json.dumps(result),
                     }
                 )
-            if self.voice and ("voice_pending" in state or callback_recorded):
+            if "voice_pending" in state or callback_recorded:
                 break
         else:
             if not confirmed_appointment and "voice_pending" not in state:
                 raise LLMInvalidResponseError("LLM exceeded maximum tool call rounds")
 
-        if self.voice and "voice_pending" in state:
+        if "voice_pending" in state:
             final_reply = state["voice_pending"]["prompt"]
         elif confirmed_appointment:
             tool, result = confirmed_appointment
@@ -694,7 +737,7 @@ class Receptionist:
             else:
                 operation = "booked" if tool == "book_appointment" else "rescheduled"
                 final_reply = f"Appointment #{number} is {operation} for {result['date']} at {result['time']} ({self.b.timezone})."
-        elif self.voice and callback_recorded:
+        elif callback_recorded:
             final_reply = "I've recorded your request for the team to follow up."
         elif not final_reply:
             raise LLMInvalidResponseError("LLM returned empty reply")
@@ -712,7 +755,7 @@ class Receptionist:
 
         return {
             "reply": final_reply,
-            "action": last_tool,
+            "action": None if "voice_pending" in state or (appointment_attempted and not confirmed_appointment) else last_tool,
             "state": state,
             "engine": "llm",
             "fallback": False,
@@ -721,6 +764,12 @@ class Receptionist:
             "model": provider.model_name,
             "sources": [{"document_id": doc_id, "title": title} for doc_id, title in sources.items()],
         }
+
+    def text_turn(self, text: str, state: dict) -> dict:
+        self.require_confirmation = True
+        if self.call and (self.call.session_state or {}).get("voice_pending"):
+            return self.voice_turn(text)
+        return self.turn(text, state)
 
     def voice_turn(self, text: str) -> dict:
         state = self._active_state({})
@@ -750,14 +799,23 @@ class Receptionist:
             reply = UNVERIFIED_APPOINTMENT
             if succeeded and action == "cancel_appointment":
                 reply = "Your appointment has been cancelled."
+                if not self.voice:
+                    self.call.outcome = "cancelled"
                 if state.get("last_voice_appointment") == result["appointment_id"]:
                     state.pop("last_voice_appointment")
             elif succeeded:
                 state["last_voice_appointment"] = result["appointment_id"]
                 operation = "booked" if action == "book_appointment" else "rescheduled"
                 reply = f"Your appointment is {operation} for {result['date']} at {result['time']}."
+                if not self.voice:
+                    self.call.outcome = operation
+                    reply += f" Your confirmation number is {result['appointment_id']}."
+            state.pop("flow", None)
+            state.pop("booking", None)
             self._persist_turn(text, reply, state)
-            return {"reply": reply, "engine": "confirmed", "action": action, "succeeded": succeeded}
+            return {"reply": reply, "engine": "confirmed", "action": action if succeeded else None, "succeeded": succeeded}
+        state.pop("flow", None)
+        state.pop("booking", None)
         self.call.session_state = state
         if re.fullmatch(r"(?:no(?: thanks)?|do not confirm)[.! ]*", text.strip().lower()):
             reply = "Okay. I have cleared that appointment request."
@@ -780,7 +838,7 @@ class Receptionist:
                 "model": None,
             }
 
-        services = self.db.scalars(select(Service).where(Service.business_id == self.b.id)).all()
+        services = self.db.scalars(select(Service).where(Service.business_id == self.b.id, Service.active.is_(True))).all()
 
         if self.custom_brain is not None:
             action = self.custom_brain.decide(text, active_state, self.b, services)
@@ -791,7 +849,7 @@ class Receptionist:
             self._persist_turn(text, reply, active_state)
             return {
                 "reply": reply,
-                "action": action.tool if action else None,
+                "action": action.tool if action and "voice_pending" not in active_state else None,
                 "state": active_state,
                 "engine": "custom",
                 "fallback": False,
@@ -818,7 +876,7 @@ class Receptionist:
                 self._persist_turn(text, reply, active_state)
                 return {
                     "reply": reply,
-                    "action": action.tool if action else None,
+                    "action": action.tool if action and "voice_pending" not in active_state else None,
                     "state": active_state,
                     "engine": "rule_fallback",
                     "fallback": True,
@@ -861,8 +919,8 @@ class Receptionist:
     def _t_check_availability(self, a: dict, state: dict, text: str) -> str:
         svc_id = a.get("service_id")
         svc = self.db.get(Service, svc_id) if isinstance(svc_id, int) else None
-        if not svc or svc.business_id != self.b.id:
-            names = ", ".join(s.name for s in self.db.scalars(select(Service).where(Service.business_id == self.b.id)))
+        if not svc or svc.business_id != self.b.id or not svc.active:
+            names = ", ".join(s.name for s in self.db.scalars(select(Service).where(Service.business_id == self.b.id, Service.active.is_(True))))
             return f"Which service are you interested in? We offer: {names}." if names else "I don't have services configured yet."
         try:
             target_day = date.fromisoformat(str(a.get("date", "")))
@@ -888,7 +946,7 @@ class Receptionist:
         if not isinstance(a.get("service_id"), int):
             return "I couldn't find that service."
         svc = self.db.get(Service, a["service_id"])
-        if not svc or svc.business_id != self.b.id:
+        if not svc or svc.business_id != self.b.id or not svc.active:
             return "I couldn't find that service."
         try:
             start = datetime.fromisoformat(f"{a['date']}T{a['time']}:00")
@@ -910,6 +968,14 @@ class Receptionist:
             if isinstance(state.get("booking"), dict):
                 state["booking"].pop("time", None)
             return "That time isn't available. What other time would work for you?"
+        if self.require_confirmation:
+            if not self.call:
+                return "Start a saved conversation to confirm an appointment."
+            self._execute_llm_tool("book_appointment", {
+                "service_id": svc.id, "date": a["date"], "time": a["time"],
+                "customer_name": a["name"], "customer_phone": a["phone"],
+            }, state, text)
+            return state.get("voice_pending", {}).get("prompt", UNVERIFIED_APPOINTMENT)
         try:
             appt = scheduling.book_for_customer(
                 self.db,
@@ -919,21 +985,38 @@ class Receptionist:
                 svc,
                 match["staff_id"],
                 want,
+                call_id=self.call.id if self.call else None,
             )
         except scheduling.BookingError as e:
             if isinstance(state.get("booking"), dict):
                 state["booking"].pop("time", None)
             return f"I wasn't able to book that: {e}. Would another time work?"
+        if self.call:
+            self.call.customer_id = appt.customer_id
         state.pop("flow", None)
         state["booking"] = {}
         return f"You're booked for {svc.name} on {a['date']} at {a['time']}. Your confirmation number is {appt.id}."
 
     def _t_reschedule_appointment(self, a: dict, state: dict, text: str) -> str:
-        return "Please call or provide your confirmation ID, new date, and new time."
+        if not all(a.get(k) for k in ("appointment_id", "date", "time")):
+            return "Please provide your confirmation number, new date, and new time."
+        result, _ = self._execute_llm_tool("reschedule_appointment", {
+            k: a[k] for k in ("appointment_id", "date", "time")
+        }, state, text)
+        if not result.get("ok"):
+            return UNVERIFIED_APPOINTMENT
+        if "voice_pending" in state:
+            return state["voice_pending"]["prompt"]
+        return f"Your appointment is rescheduled. Your confirmation number is {result['appointment_id']}."
 
     def _t_cancel_appointment(self, a: dict, state: dict, text: str) -> str:
         if not a.get("appointment_id"):
             return "Please give me your confirmation number so I can find the appointment."
+        if self.require_confirmation:
+            result, _ = self._execute_llm_tool("cancel_appointment", a, state, text)
+            if not result.get("ok"):
+                return UNVERIFIED_APPOINTMENT
+            return state["voice_pending"]["prompt"]
         try:
             scheduling.cancel(self.db, self.b, a["appointment_id"])
         except scheduling.BookingError:
@@ -941,9 +1024,11 @@ class Receptionist:
         return "That appointment has been cancelled."
 
     def _t_take_message(self, a: dict, state: dict, text: str) -> str:
-        self.db.add(Lead(business_id=self.b.id, source="call", summary=text[:500], call_id=self.call.id if self.call else None))
-        self.db.commit()
-        return "I've passed your message to the team."
+        if not a.get("message"):
+            return "What message would you like to leave?"
+        result, _ = self._execute_llm_tool("take_message", a, state, text)
+        return ("I've recorded your message for the team." if result.get("saved")
+                else "I couldn't save that message. Please try a shorter message.")
 
     def _t_escalate(self, a: dict, state: dict, text: str) -> str:
         return self._escalate(a.get("reason", "escalation"), text)

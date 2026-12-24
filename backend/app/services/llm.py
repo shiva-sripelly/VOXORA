@@ -103,7 +103,7 @@ def _map_http_status(status: int, detail: str, provider: str) -> LLMError:
         return LLMUnavailableError(f"{provider} authentication failed ({status})")
     if status >= 500:
         return LLMUnavailableError(f"{provider} upstream unavailable ({status})")
-    return LLMInvalidResponseError(f"{provider} rejected request ({status}): {detail[:200]}")
+    return LLMInvalidResponseError(f"{provider} rejected request ({status})")
 
 
 class GeminiProvider:

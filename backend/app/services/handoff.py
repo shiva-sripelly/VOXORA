@@ -1,5 +1,6 @@
 """Tenant handoff eligibility and one-way state transitions."""
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 import re
 
 from sqlalchemy import func, select, update
@@ -9,6 +10,7 @@ from ..config import settings
 from ..models import Business, Call, Escalation, Handoff, Staff
 from .phone import PhoneValidationError, normalize_e164
 from .sessions import now, utc
+from .scheduling import staff_window
 
 EXPLICIT = re.compile(
     r"(?:^\s*(?:human|representative|operator)\s*[.!]?\s*$|\b(?:"
@@ -41,9 +43,18 @@ def destination(db: Session, business: Business):
         return number if number not in settings.voice_inbound_numbers else None
 
     staff = db.scalars(select(Staff).where(
-        Staff.business_id == business.id, Staff.available_for_transfer.is_(True),
+        Staff.business_id == business.id, Staff.active.is_(True), Staff.available_for_transfer.is_(True),
     ).order_by(Staff.id))
+    current = now()
+    zone = ZoneInfo(business.timezone)
+    day = current.astimezone(zone).date()
     for member in staff:
+        if day.isoformat() in (member.leave or []):
+            continue
+        if member.hours is not None:
+            window = staff_window(business, member, day, zone)
+            if not window or not window[0] <= current < window[1]:
+                continue
         if number := permitted(member.phone):
             return number, member.id
     if number := permitted(business.fallback_phone):

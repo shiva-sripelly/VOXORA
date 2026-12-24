@@ -17,8 +17,11 @@
 	}
 
 	# Forward API and health probes to FastAPI before the SPA fallback.
-	@backend path /api /api/* /health /health/ready
+	@backend path /api /api/* /health /health/ready /health/live
 	handle @backend {
+		request_body {
+			max_size 6MB
+		}
 		reverse_proxy api:8000
 	}
 
@@ -31,7 +34,7 @@
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; connect-src 'self' {$CSP_CONNECT_EXTRA:wss: https:}; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; connect-src 'self' {$CSP_CONNECT_EXTRA:'self'}; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 		-Server
 	}
 

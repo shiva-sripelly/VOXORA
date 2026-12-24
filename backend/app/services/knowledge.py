@@ -4,12 +4,16 @@ import hashlib
 import io
 import math
 import re
+import heapq
 import unicodedata
 from pathlib import Path
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import and_, cast, func, literal, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from fastapi import HTTPException
+from zipfile import ZipFile
 
 from ..config import settings
 from ..models import KnowledgeChunk, KnowledgeDoc
@@ -99,6 +103,9 @@ def extract_text(filename: str, data: bytes) -> str:
             raise ValueError("Not a valid PDF")
         from pypdf import PdfReader
         return "\n\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(data)).pages)
+    with ZipFile(io.BytesIO(data)) as archive:
+        if sum(item.file_size for item in archive.infolist()) > 20_000_000 or len(archive.infolist()) > 500:
+            raise ValueError("Document archive too large")
     import docx
     return "\n\n".join(p.text for p in docx.Document(io.BytesIO(data)).paragraphs)
 
@@ -128,18 +135,27 @@ def _set_semantic(row: KnowledgeChunk, profile: EmbeddingProfile, vector: list[f
 
 
 def add_document(db: Session, business_id: int, title: str, text: str, source: str = "manual") -> KnowledgeDoc:
+    if len(text) > 200_000 or "\x00" in text or not title.strip():
+        raise ValueError("Invalid document content or title")
+    fingerprint = hashlib.sha256(text.strip().encode()).hexdigest()
+    if db.scalar(select(KnowledgeDoc.id).where(KnowledgeDoc.business_id == business_id, KnowledgeDoc.fingerprint == fingerprint)):
+        raise HTTPException(409, "This content is already indexed")
     semantic = _semantic_enabled()
     pieces = chunk(text, byte_limit=MAX_DOCUMENT_CHUNK_BYTES if semantic else None)
     if not pieces:
         raise ValueError("No extractable text")
-    doc = KnowledgeDoc(business_id=business_id, title=title, source=source)
+    doc = KnowledgeDoc(business_id=business_id, title=title, source=source, fingerprint=fingerprint)
     doc.chunks = [KnowledgeChunk(business_id=business_id, text=piece, embedding=embed(piece)) for piece in pieces]
     if semantic:
         profile, vectors = _vectors(pieces, title)
         for item, vector in zip(doc.chunks, vectors, strict=True):
             _set_semantic(item, profile, vector)
     db.add(doc)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This content is already indexed") from None
     return doc
 
 
@@ -250,5 +266,7 @@ def search(db: Session, business_id: int, query: str, k: int | None = None) -> l
         q = embed(query)
         threshold, limit = settings.min_retrieval_score, k if k is not None else 3
         rows = db.execute(_scoped(select(KnowledgeChunk.embedding, *metadata), business_id))
-    hits = [_hit(sum(a * b for a, b in zip(q, vector)), *values) for vector, *values in rows]
-    return sorted((hit for hit in hits if hit["score"] >= threshold), key=lambda hit: (-hit["score"], hit["chunk_id"]))[:limit]
+    hits = (_hit(sum(a * b for a, b in zip(q, vector)), *values)
+            for vector, *values in rows.yield_per(100))
+    return heapq.nsmallest(limit, (hit for hit in hits if hit["score"] >= threshold),
+                           key=lambda hit: (-hit["score"], hit["chunk_id"]))

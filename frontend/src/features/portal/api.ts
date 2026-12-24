@@ -52,7 +52,11 @@ export type OTPChallenge = {
   phone: string;
   expires_at: string;
 };
-export type Readiness = { ready: boolean; missing: string[] };
+export type Readiness = {
+  ready: boolean;
+  missing: string[];
+  telephony_configured?: boolean;
+};
 export type MetricSummary = {
   total_calls: number;
   appointments_booked: number;
@@ -61,18 +65,27 @@ export type MetricSummary = {
   leads: number;
 };
 export type Service = {
+  active?: boolean;
   id: number;
   name: string;
   duration_min: number;
   price_cents: number | null;
 };
 export type Staff = {
+  active?: boolean;
+  phone?: string | null;
+  service_ids?: number[] | null;
+  hours?: Hours | null;
+  leave?: string[] | null;
   id: number;
   name: string;
   available_for_transfer: boolean;
 };
 export type StaffInput = Omit<Staff, "id"> & { phone: string | null };
 export type Appointment = {
+  customer_id?: number;
+  call_id?: number | null;
+  replaced_by?: number | null;
   id: number;
   status: string;
   start_utc: string;
@@ -88,12 +101,16 @@ export type Booking = {
   customer_phone: string;
 };
 export type Customer = {
+  archived?: boolean;
   id: number;
   name: string;
   phone: string | null;
   email: string | null;
 };
 export type Lead = {
+  customer_id?: number | null;
+  staff_id?: number | null;
+  notes?: string | null;
   id: number;
   status: string;
   summary: string;
@@ -155,6 +172,9 @@ export const portalReads = {
 };
 
 type PortalKey =
+  | "customer-detail"
+  | "trends"
+  | "providers"
   | keyof typeof portalReads
   | "availability"
   | "knowledge-search"
@@ -222,9 +242,10 @@ export function readAvailability(
   signal: AbortSignal,
   serviceId: number,
   day: string,
+  rescheduleId?: number,
 ) {
   return api.request<Slot[]>("/appointments/availability", {
-    params: { service_id: serviceId, day },
+    params: { service_id: serviceId, day, reschedule_id: rescheduleId },
     signal,
   });
 }

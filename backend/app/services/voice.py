@@ -12,7 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import Business, Call, Handoff, VoiceTurn
+from ..models import Business, Call, Handoff, User, VoiceTurn
 from .agent import Receptionist
 
 AGENT_NAME = "voxora-receptionist"
@@ -102,6 +102,13 @@ def browser_credentials(call: Call, ticket: str) -> str:
 def browser_call(db: Session, business_id: int, user_id: int) -> dict:
     if not configured():
         raise HTTPException(503, "Voice testing is not configured")
+    db.scalar(select(User.id).where(User.id == user_id, User.business_id == business_id).with_for_update())
+    existing = db.scalar(select(Call.id).where(
+        Call.business_id == business_id, Call.voice_user_id == user_id, Call.voice_source == "browser",
+        Call.status.in_(("in_progress", "connecting")), Call.voice_expires_at > now(),
+    ).limit(1))
+    if existing:
+        raise HTTPException(409, "End the existing voice session before starting another")
     ticket = secrets.token_urlsafe(32)
     call = new_call(
         business_id, "browser", ticket, voice_user_id=user_id, from_number="web-voice",

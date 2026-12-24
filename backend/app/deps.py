@@ -99,7 +99,7 @@ def check_redis_health() -> str:
         if client and client.ping():
             return "ok"
     except Exception as exc:
-        logger.warning("Redis health check failed: %s", exc)
+        logger.warning("Redis health check failed: %s", type(exc).__name__)
     return "unavailable"
 
 

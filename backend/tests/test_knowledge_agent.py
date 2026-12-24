@@ -61,10 +61,13 @@ def test_multi_step_booking_via_agent(client, tenant, day):
     assert "booked" not in o["reply"].lower().split("you're")[0]  # not confirmed before phone supplied
     assert "phone" in o["reply"]
     o = turn(client, tenant, "my number is 5551234567", state, call)
-    assert "You're booked" in o["reply"]
+    assert "confirm" in o["reply"]
+    assert client.get("/api/appointments", headers=tenant["h"]).json() == []
+    o = turn(client, tenant, "yes", {}, call)
+    assert "is booked" in o["reply"]
     appts = client.get("/api/appointments", headers=tenant["h"]).json()
     assert len(appts) == 1 and appts[0]["status"] == "booked"  # claim backed by a DB row
-    assert len(client.get(f"/api/calls/{call}", headers=tenant["h"]).json()["transcript"]) == 10
+    assert len(client.get(f"/api/calls/{call}", headers=tenant["h"]).json()["transcript"]) == 12
 
 
 def test_agent_never_offers_taken_slot(client, tenant, day):

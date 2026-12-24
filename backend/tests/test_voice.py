@@ -152,10 +152,10 @@ def test_twilio_sip_mapping_signature_consent_idempotence_and_termination(client
 
     assert client.post(base, data={"CallSid": sid}).status_code == 403
     assert request().status_code == 404
-    with SessionLocal() as db:
-        db.get(Business, tenant["biz"]).receptionist_active = True
-        db.get(Business, other["biz"]).receptionist_active = True
-        db.commit()
+    for account in (tenant, other):
+        assert client.post("/api/knowledge/docs", headers=account["h"],
+                           json={"title": "Office", "text": "We are open on weekdays."}).status_code == 201
+        assert client.post("/api/business/activate", headers=account["h"]).status_code == 200
     assert ElementTree.fromstring(request().text).find("Gather") is not None
     assert ElementTree.fromstring(request("/consent", Digits="2").text).find("Dial") is None
     first = request("/consent", Digits="1")
@@ -246,3 +246,4 @@ def test_postgres_rolls_back_booking_if_voice_receipt_fails(day, configured, mon
         pg.dispose()
         with psycopg.connect(admin_url, autocommit=True) as admin:
             admin.execute(f"DROP DATABASE {db_name} WITH (FORCE)")
+    assert client.post(path, headers=tenant["h"], json={"acknowledged": True}).status_code == 409

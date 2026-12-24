@@ -123,6 +123,7 @@ class AdminRefreshReceipt(ReceiptFields, Base):
 
 class Service(Base):
     __tablename__ = "services"
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     id: Mapped[int] = mapped_column(primary_key=True)
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
     name: Mapped[str] = mapped_column(String(200))
@@ -132,6 +133,10 @@ class Service(Base):
 
 class Staff(Base):
     __tablename__ = "staff"
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    service_ids: Mapped[list | None] = mapped_column(JSON)
+    hours: Mapped[dict | None] = mapped_column(JSON)
+    leave: Mapped[list | None] = mapped_column(JSON)
     id: Mapped[int] = mapped_column(primary_key=True)
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
     name: Mapped[str] = mapped_column(String(200))
@@ -141,6 +146,7 @@ class Staff(Base):
 
 class Customer(Base):
     __tablename__ = "customers"
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     __table_args__ = (UniqueConstraint("business_id", "phone"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
@@ -152,6 +158,8 @@ class Customer(Base):
 
 class Lead(Base):
     __tablename__ = "leads"
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff.id"))
+    notes: Mapped[str | None] = mapped_column(Text)
     id: Mapped[int] = mapped_column(primary_key=True)
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
@@ -164,6 +172,9 @@ class Lead(Base):
 
 class Appointment(Base):
     __tablename__ = "appointments"
+    call_id: Mapped[int | None] = mapped_column(ForeignKey("calls.id", ondelete="SET NULL"), index=True)
+    replaced_by: Mapped[int | None] = mapped_column(Integer)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
         UniqueConstraint("slot_key"),
         Index("ix_appointments_business_start", "business_id", "start_utc"),
@@ -184,6 +195,8 @@ class Appointment(Base):
 
 class KnowledgeDoc(Base):
     __tablename__ = "knowledge_docs"
+    fingerprint: Mapped[str | None] = mapped_column(String(64))
+    __table_args__ = (Index("ux_docs_tenant_content", "business_id", "fingerprint", unique=True),)
     id: Mapped[int] = mapped_column(primary_key=True)
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
     title: Mapped[str] = mapped_column(String(255))
@@ -210,6 +223,8 @@ class KnowledgeChunk(Base):
 
 class Call(Base):
     __tablename__ = "calls"
+    transcript_deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True)
     __table_args__ = (Index("ix_calls_business_started", "business_id", "started_at"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)

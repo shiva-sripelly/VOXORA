@@ -374,19 +374,22 @@ describe("remaining frontend modules", () => {
     close();
   });
 
-  it("paginates calls locally and identifies simulated sessions from the verified marker", async () => {
+  it("requests call pages and identifies simulated sessions from the verified marker", async () => {
     const close = await open("/app/calls", async (config) => {
-      if (config.url === "/calls")
-        return response(
-          config,
-          Array.from({ length: 16 }, (_, index) => ({
-            id: index + 1,
-            status: "completed",
-            outcome: null,
-            from: index === 15 ? "web-test" : null,
-            turns: 4,
-          })),
-        );
+      if (config.url === "/calls") {
+        const { offset, limit, simulations_only } = config.params;
+        const items = Array.from({ length: 16 }, (_, index) => ({
+          id: index + 1,
+          status: "completed",
+          outcome: null,
+          from: index === 15 ? "web-test" : null,
+          turns: 4,
+        })).filter((row) => !simulations_only || row.from === "web-test");
+        return response(config, {
+          total: items.length,
+          items: items.slice(offset, offset + limit),
+        });
+      }
       return dashboardFixture(config) ?? response(config, null, 404);
     });
     const user = userEvent.setup();
@@ -399,7 +402,7 @@ describe("remaining frontend modules", () => {
     await user.click(
       screen.getByRole("checkbox", { name: "Simulations only" }),
     );
-    expect(screen.getByText("1 record · Page 1 of 1")).toBeVisible();
+    expect(await screen.findByText("1 record · Page 1 of 1")).toBeVisible();
     close();
   });
 

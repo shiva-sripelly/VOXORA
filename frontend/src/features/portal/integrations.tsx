@@ -1,35 +1,14 @@
 import {
-  AudioLines,
   CalendarDays,
   ContactRound,
   Mail,
   MessageSquareText,
-  Phone,
-  Sparkles,
 } from "lucide-react";
 import { Badge, Card } from "@/components/ui/fields";
-import { PortalHeading } from "./ui";
-import { portalReads, usePortalQuery } from "./api";
+import { Load, PortalHeading } from "./ui";
+import { usePortalQuery } from "./api";
 
 const items = [
-  {
-    name: "Google Gemini",
-    icon: Sparkles,
-    supported: true,
-    text: "The backend supports Gemini for receptionist text conversations. Live Gemini responses require a separately verified provider connection.",
-  },
-  {
-    name: "Twilio",
-    icon: Phone,
-    supported: true,
-    text: "Twilio delivers phone verification codes and routes inbound calls for explicitly mapped numbers when SIP is configured.",
-  },
-  {
-    name: "LiveKit",
-    icon: AudioLines,
-    supported: true,
-    text: "Receptionist Studio uses LiveKit for browser microphone and audio playback. The voice worker uses Deepgram for speech recognition and synthesis.",
-  },
   {
     name: "Google Calendar",
     icon: CalendarDays,
@@ -53,51 +32,39 @@ const items = [
 ] as const;
 
 export function Integrations() {
-  const voice = usePortalQuery(
-    "voice-capabilities",
-    portalReads["voice-capabilities"],
+  const providers = usePortalQuery("providers", (api, signal) =>
+    api.request<Record<string, { status: string; guidance: string }>>(
+      "/integrations/readiness",
+      { signal },
+    ),
   );
   return (
     <>
       <PortalHeading
         title="Integrations"
-        summary="Provider capabilities and verification requirements for VOXORA."
+        summary="Configuration and local health checks. External providers require separate live verification."
       />
-      <div className="integration-grid">
-        {items.map((item) => {
-          const supported = "supported" in item;
-          const configured =
-            item.name === "LiveKit"
-              ? voice.data?.browser_configured
-              : item.name === "Twilio"
-                ? voice.data?.sip_configured
-                : undefined;
-          return (
+      <Load queries={[providers]}>
+        <div className="integration-grid">
+          {Object.entries(providers.data ?? {}).map(([name, info]) => (
+            <Card key={name} className="portal-stack">
+              <h2>{name}</h2>
+              <Badge tone={info.status === "available" ? "success" : "warning"}>
+                {info.status.replaceAll("_", " ")}
+              </Badge>
+              <p className="muted portal-caption">{info.guidance}</p>
+            </Card>
+          ))}
+          {items.map((item) => (
             <Card key={item.name} className="portal-stack">
-              <item.icon size={21} aria-hidden className="integration-icon" />
+              <item.icon aria-hidden />
               <h2>{item.name}</h2>
-              <div className="portal-inline">
-                {supported ? (
-                  <>
-                    <Badge tone="info">Backend support</Badge>
-                    {typeof configured === "boolean" && (
-                      <Badge>
-                        {configured
-                          ? "Voice configured"
-                          : "Voice not configured"}
-                      </Badge>
-                    )}
-                    <Badge tone="warning">Live verification pending</Badge>
-                  </>
-                ) : (
-                  <Badge>Planned</Badge>
-                )}
-              </div>
+              <Badge>Planned</Badge>
               <p className="muted portal-caption">{item.text}</p>
             </Card>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      </Load>
     </>
   );
 }

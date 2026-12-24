@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Link } from "react-router";
 import { useIsMutating } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, List } from "lucide-react";
@@ -181,8 +182,8 @@ function BookingForm({
   const locked = useRef(false);
   const availability = usePortalQuery(
     "availability",
-    (api, signal) => readAvailability(api, signal, service, day),
-    [service, day],
+    (api, signal) => readAvailability(api, signal, service, day, existing?.id),
+    [service, day, existing?.id],
     Boolean(service && day),
   );
   const bookAction = usePortalMutation(book, [
@@ -190,8 +191,13 @@ function BookingForm({
     "availability",
     "summary",
     "customers",
+    "customer-detail",
+    "trends",
   ]);
   const moveAction = usePortalMutation(reschedule, [
+    "customer-detail",
+    "trends",
+    "call-detail",
     "appointments",
     "availability",
     "summary",
@@ -404,6 +410,9 @@ function CancelForm({
   onUncertain: () => void;
 }) {
   const mutation = usePortalMutation(cancel, [
+    "trends",
+    "customer-detail",
+    "call-detail",
     "appointments",
     "availability",
     "summary",
@@ -529,7 +538,11 @@ function AppointmentManager({
       >
         <Button
           onClick={(event) => open({ kind: "book" }, event.currentTarget)}
-          disabled={Boolean(review) || !services.length || !staff.length}
+          disabled={
+            Boolean(review) ||
+            !services.some((s) => s.active !== false) ||
+            !staff.some((s) => s.active !== false)
+          }
         >
           Book appointment
         </Button>
@@ -555,7 +568,8 @@ function AppointmentManager({
         success={success || undefined}
         onBack={() => setView("list")}
       />
-      {(!services.length || !staff.length) && (
+      {(!services.some((s) => s.active !== false) ||
+        !staff.some((s) => s.active !== false)) && (
         <p className="muted portal-notice">
           Booking requires at least one service and staff member.
         </p>
@@ -595,7 +609,14 @@ function AppointmentManager({
         {selected.length ? (
           <Table
             label="Appointments"
-            columns={["Start", "Service", "Staff", "Status", "Actions"]}
+            columns={[
+              "Start",
+              "Service",
+              "Staff",
+              "Customer",
+              "Status",
+              "Actions",
+            ]}
             rows={selected.map((item) => ({
               key: item.id,
               cells: [
@@ -604,8 +625,15 @@ function AppointmentManager({
                   ?.name ?? `Service #${item.service_id}`,
                 staff.find((member) => member.id === item.staff_id)?.name ??
                   `Staff #${item.staff_id}`,
+                item.customer_id ? (
+                  <Link to={"/app/customers?customer=" + item.customer_id}>
+                    Customer #{item.customer_id}
+                  </Link>
+                ) : (
+                  "—"
+                ),
                 <Badge tone={item.status === "booked" ? "success" : "neutral"}>
-                  {item.status}
+                  {item.replaced_by ? "Rescheduled" : item.status}
                 </Badge>,
                 item.status === "booked" ? (
                   <div className="portal-inline portal-table-actions">
@@ -679,8 +707,8 @@ function AppointmentManager({
             />
           ) : (
             <BookingForm
-              services={services}
-              staff={staff}
+              services={services.filter((s) => s.active !== false)}
+              staff={staff.filter((s) => s.active !== false)}
               timezone={timezone}
               initialDay={day}
               existing={

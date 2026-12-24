@@ -18,6 +18,8 @@ from .routers.admin_auth import router as admin_auth_router
 from .routers.api import router, webhook_router
 from .routers.escalations import router as escalations_router
 from .routers.operations import router as operations_router
+from .routers.records import router as records_router
+from .routers.reporting import router as reporting_router
 from .routers.voice import router as voice_router, worker as voice_worker_router
 
 
@@ -47,11 +49,13 @@ app.include_router(voice_router, prefix="/api")
 app.include_router(voice_worker_router, prefix="/api")
 app.include_router(escalations_router, prefix="/api")
 app.include_router(operations_router, prefix="/api")
+app.include_router(records_router, prefix="/api")
+app.include_router(reporting_router, prefix="/api")
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
-    if not request.url.path.startswith(("/api/auth/", "/api/admin/auth/")):
+    if not request.url.path.startswith("/api/"):
         return await request_validation_exception_handler(request, exc)
     # Pydantic's raw input can be a password or the entire authentication body.
     detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
@@ -81,6 +85,11 @@ async def request_metrics(request: Request, call_next):
             "event": "http_request", "request_id": correlation, "method": request.method,
             "route": path, "status": status, "latency_ms": round((perf_counter() - started) * 1000, 1),
         }))
+
+
+@app.get("/health/live")
+def liveness():
+    return {"status": "alive"}
 
 
 @app.get("/health")

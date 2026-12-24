@@ -35,6 +35,7 @@ const work = [
   ["/app/appointments", "Appointments", CalendarDays],
   ["/app/customers", "Customers", ContactRound],
   ["/app/leads", "Leads & messages", MessageSquareText],
+  ["/app/escalations", "Escalations", ClipboardList],
   ["/app/analytics", "Analytics", ChartNoAxesColumnIncreasing],
 ] as const;
 const setup = [

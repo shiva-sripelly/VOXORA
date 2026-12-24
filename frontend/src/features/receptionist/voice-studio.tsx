@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Room, LocalAudioTrack, RemoteTrack } from "livekit-client";
 import { Button } from "@/components/ui/fields";
 import {
@@ -10,6 +10,7 @@ import { privateQueryKey } from "@/features/session/session";
 import { Panel, Feedback } from "@/features/portal/ui";
 import { ApiError } from "@/services/api/errors";
 import type { ApiClient } from "@/services/api/client";
+import { conversationQueries } from "./api";
 import { Transcript } from "./transcript";
 import { VoiceOrb, type Stage } from "@/components/visual/VoiceOrb";
 import type { ConversationEntry } from "./transcript";
@@ -42,6 +43,20 @@ export default function VoiceStudio() {
   const attempt = useRef<Attempt>(null);
   const audioOutput = useRef<HTMLDivElement>(null);
 
+  const finish = useCallback(
+    async (id: number) => {
+      try {
+        await endCall(api, id);
+      } finally {
+        for (const key of conversationQueries)
+          void queryClient.invalidateQueries({
+            queryKey: privateQueryKey(scope, key),
+          });
+      }
+    },
+    [api, queryClient, scope],
+  );
+
   useEffect(
     () => () => {
       const current = attempt.current;
@@ -49,12 +64,16 @@ export default function VoiceStudio() {
       if (current) {
         clearTimeout(current.timeout);
         current.track?.stop();
-        void current.room?.disconnect().catch(() => undefined);
+        void current.room
+          ?.disconnect()
+          .catch(() => console.warn("Voice room disconnect failed."));
         if (current.callId)
-          void endCall(api, current.callId).catch(() => undefined);
+          void finish(current.callId).catch(() =>
+            console.warn("Voice session cleanup failed."),
+          );
       }
     },
-    [api],
+    [finish],
   );
 
   function end(current: Attempt, problem?: unknown) {
@@ -62,7 +81,9 @@ export default function VoiceStudio() {
     attempt.current = null;
     clearTimeout(current.timeout);
     current.track?.stop();
-    void current.room?.disconnect().catch(() => undefined);
+    void current.room
+      ?.disconnect()
+      .catch(() => console.warn("Voice room disconnect failed."));
     audioOutput.current?.replaceChildren();
     setLevels([0, 0]);
     setStage(undefined);
@@ -72,20 +93,15 @@ export default function VoiceStudio() {
     setAcknowledged(false);
     setError(problem);
     if (current.callId) {
-      void endCall(api, current.callId)
-        .catch(() => undefined)
-        .finally(() => {
-          for (const key of [
-            "calls",
-            "summary",
-            "appointments",
-            "customers",
-            "leads",
-          ])
-            void queryClient.invalidateQueries({
-              queryKey: privateQueryKey(scope, key),
-            });
-        });
+      void finish(current.callId).catch(() => {
+        if (!attempt.current)
+          setError(
+            new ApiError(
+              "unexpected",
+              "The microphone stopped. Check call history to confirm the session ended.",
+            ),
+          );
+      });
     }
   }
 
@@ -198,7 +214,7 @@ export default function VoiceStudio() {
       );
       current.callId = session.call_id;
       if (!live()) {
-        await endCall(api, current.callId);
+        await finish(current.callId);
         return;
       }
       current.timeout = setTimeout(

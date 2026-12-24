@@ -17,14 +17,31 @@ export type CallRow = VoiceMetadata & {
   turns: number;
 };
 export type CallDetail = VoiceMetadata & {
+  deleted?: boolean;
+  from?: string | null;
+  customer_id?: number | null;
+  appointments?: number[];
+  escalations?: number[];
   id: number;
   status: string;
   transcript: TranscriptEntry[];
   summary: string | null;
 };
 
-export const readCalls = (api: ApiClient, signal: AbortSignal) =>
-  api.request<CallRow[]>("/calls", { signal });
+export const readCalls = (
+  api: ApiClient,
+  signal: AbortSignal,
+  filters: {
+    offset: number;
+    q: string;
+    status: string;
+    simulations_only: boolean;
+  },
+) =>
+  api.request<{ items: CallRow[]; total: number }>("/calls", {
+    signal,
+    params: { ...filters, limit: 15 },
+  });
 export const readCall = (api: ApiClient, id: number, signal?: AbortSignal) =>
   api.request<CallDetail>(`/calls/${id}`, { signal });
 
@@ -94,3 +111,17 @@ export async function sendTurn(
     degraded: result.engine === "degraded" || result.fallback === true,
   };
 }
+export const conversationQueries = [
+  "calls",
+  "call-detail",
+  "summary",
+  "knowledge-gaps",
+  "appointments",
+  "availability",
+  "customers",
+  "customer-detail",
+  "leads",
+  "escalations",
+  "escalation-detail",
+  "trends",
+];

@@ -77,10 +77,12 @@ def send_verification_sms(phone_e164: str, code: str) -> None:
 
     if TwilioClient is not None:
         try:
-            TwilioClient(sid, token).messages.create(to=phone_e164, from_=sender, body=body)
+            from twilio.http.http_client import TwilioHttpClient
+            TwilioClient(sid, token, http_client=TwilioHttpClient(timeout=10)).messages.create(
+                to=phone_e164, from_=sender, body=body)
             return
-        except Exception as exc:
-            raise PhoneDeliveryError(f"Twilio SMS delivery failed: {exc}") from exc
+        except Exception:
+            raise PhoneDeliveryError("SMS delivery failed. Check sender, destination and provider configuration.") from None
 
     url = f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json"
     try:
@@ -91,5 +93,5 @@ def send_verification_sms(phone_e164: str, code: str) -> None:
             timeout=10.0,
         )
         resp.raise_for_status()
-    except httpx.HTTPError as exc:
-        raise PhoneDeliveryError(f"Twilio SMS delivery failed: {exc}") from exc
+    except httpx.HTTPError:
+        raise PhoneDeliveryError("SMS delivery failed. Check sender, destination and provider configuration.") from None

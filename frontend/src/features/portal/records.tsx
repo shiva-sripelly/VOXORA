@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Badge, Button, Input, Textarea } from "@/components/ui/fields";
 import type { ApiClient } from "@/services/api/client";
 import {
@@ -9,8 +9,10 @@ import {
   usePortalQuery,
   useTenantSession,
 } from "./api";
-import type { Service, StaffInput } from "./api";
-import { Escalations } from "./escalations";
+import type { Service } from "./api";
+import { Pagination, usePages } from "./pagination";
+import { usePopup } from "@/components/ui/popups";
+import { weekdays, type Customer, type Staff, type Lead } from "./api";
 import { FormActions, useFormDraft } from "@/routes/workspace-navigation";
 import {
   Empty,
@@ -22,215 +24,349 @@ import {
   Table,
 } from "./ui";
 
-const createService = (api: ApiClient, data: Omit<Service, "id">) =>
-  api.request<{ id: number }, typeof data>("/business/services", {
-    method: "POST",
-    data,
-  });
-const createStaff = (api: ApiClient, data: StaffInput) =>
-  api.request<{ id: number }, StaffInput>("/business/staff", {
-    method: "POST",
-    data,
-  });
 const createDoc = (api: ApiClient, data: { title: string; text: string }) =>
   api.request<{ id: number; chunks: number }, typeof data>("/knowledge/docs", {
     method: "POST",
     data,
   });
 
-export function Services() {
-  const draft = useFormDraft();
+function Catalog({ kind }: { kind: "services" | "staff" }) {
   const { owner } = useTenantSession();
-  const list = usePortalQuery("services", portalReads.services);
-  const create = usePortalMutation(createService, [
-    "services",
-    "readiness",
-    "availability",
-  ]);
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!owner || create.isPending) return;
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const name = String(data.get("name")).trim();
-    if (!name) return;
-    const price = data.get("price");
-    create.mutate(
-      {
-        name,
-        duration_min: Number(data.get("duration")),
-        price_cents: price ? Number(price) : null,
-      },
-      { onSuccess: () => form.reset() },
-    );
-  }
-
+  const services = usePortalQuery("services", portalReads.services);
+  const staff = usePortalQuery(
+    "staff",
+    portalReads.staff,
+    [],
+    kind === "staff",
+  );
+  const [selected, setSelected] = useState<Service | Staff>();
+  const list = kind === "services" ? services : staff;
+  const pages = usePages<Service | Staff>(list.data ?? []);
+  const title = kind === "services" ? "Services" : "Staff";
   return (
     <>
       <PortalHeading
-        title="Services"
-        summary="Services and durations used when booking appointments."
+        title={title}
+        summary={
+          kind === "services"
+            ? "Service durations and prices used for appointments."
+            : "Scheduling and transfer preferences for your team."
+        }
       />
       <div className="portal-grid portal-grid--records">
-        <Panel title="Service catalog">
+        <Panel title={kind === "services" ? "Service catalog" : "Staff roster"}>
           <Load queries={[list]}>
-            {list.data?.length ? (
-              <Table
-                label="Services"
-                columns={["Name", "Duration", "Price (cents)"]}
-                rows={list.data.map((item) => ({
-                  key: item.id,
-                  cells: [
-                    item.name,
-                    `${item.duration_min} min`,
-                    item.price_cents?.toLocaleString() ?? "—",
-                  ],
-                }))}
-              />
+            {pages.visible.length ? (
+              <>
+                <Table
+                  label={title}
+                  columns={[
+                    "Name",
+                    "Details",
+                    "Status",
+                    ...(owner ? ["Actions"] : []),
+                  ]}
+                  rows={pages.visible.map((item) => ({
+                    key: item.id,
+                    cells: [
+                      item.name,
+                      "duration_min" in item ? (
+                        `${item.duration_min} min · ${item.price_cents ?? "—"} cents`
+                      ) : (
+                        <div>
+                          {item.available_for_transfer
+                            ? "Transfer enabled"
+                            : "Transfer disabled"}
+                          <p>
+                            {item.service_ids === null ||
+                            item.service_ids === undefined
+                              ? "All services"
+                              : item.service_ids
+                                  .map(
+                                    (id) =>
+                                      services.data?.find((s) => s.id === id)
+                                        ?.name ?? "#" + id,
+                                  )
+                                  .join(", ") || "No services"}
+                          </p>
+                          <p>
+                            {item.hours ? "Custom hours" : "Business hours"} ·{" "}
+                            {item.leave?.length ?? 0} leave days
+                          </p>
+                        </div>
+                      ),
+                      <Badge>
+                        {item.active === false ? "Archived" : "Active"}
+                      </Badge>,
+                      ...(owner
+                        ? [
+                            <Button
+                              variant="ghost"
+                              onClick={() => setSelected(item)}
+                            >
+                              Edit {item.name}
+                            </Button>,
+                          ]
+                        : []),
+                    ],
+                  }))}
+                />
+                <Pagination {...pages} total={list.data?.length ?? 0} />
+              </>
             ) : (
-              <Empty label="No services found" />
+              <Empty
+                label={
+                  kind === "services"
+                    ? "No services found"
+                    : "No staff members found"
+                }
+              />
             )}
           </Load>
         </Panel>
         {owner && (
-          <Panel title="Add a service">
-            <form className="portal-form" onSubmit={submit} {...draft.props}>
-              <PortalField label="Service name">
-                <Input name="name" required pattern=".*\S.*" maxLength={200} />
-              </PortalField>
-              <PortalField label="Duration (minutes)">
-                <Input
-                  name="duration"
-                  type="number"
-                  min={5}
-                  max={480}
-                  defaultValue={30}
-                  required
-                />
-              </PortalField>
-              <PortalField label="Price in cents (optional)">
-                <Input
-                  name="price"
-                  type="number"
-                  min={0}
-                  max={2147483647}
-                  step={1}
-                />
-              </PortalField>
-              <FormActions
-                label="Add service"
-                busy={create.isPending}
-                dirty={draft.dirty}
-              />
-              <Feedback
-                saved
-                error={create.error}
-                success={create.isSuccess ? "Service added." : undefined}
-              />
-            </form>
-          </Panel>
+          <CatalogEditor
+            key={selected?.id ?? "new"}
+            kind={kind}
+            selected={selected}
+            clear={() => setSelected(undefined)}
+            services={services.data ?? []}
+          />
         )}
       </div>
     </>
   );
 }
 
-export function Staff() {
+function CatalogEditor({
+  kind,
+  selected,
+  clear,
+  services,
+}: {
+  kind: "services" | "staff";
+  selected?: Service | Staff;
+  clear: () => void;
+  services: Service[];
+}) {
   const draft = useFormDraft();
-  const { owner } = useTenantSession();
-  const list = usePortalQuery("staff", portalReads.staff);
-  const create = usePortalMutation(createStaff, [
-    "staff",
-    "readiness",
-    "availability",
-  ]);
+  const popup = usePopup();
+  const service = selected && "duration_min" in selected ? selected : undefined;
+  const member =
+    selected && "available_for_transfer" in selected ? selected : undefined;
+  const [custom, setCustom] = useState(!!member?.hours);
+  const [restricted, setRestricted] = useState(member?.service_ids != null);
+  const save = usePortalMutation(
+    (api, data: object) =>
+      api.request<unknown, object>(
+        `/business/${kind}${selected ? "/" + selected.id : ""}`,
+        { method: selected ? "PATCH" : "POST", data },
+      ),
+    [kind, "readiness", "availability", "business", "appointments"],
+  );
+  const noun = kind === "services" ? "service" : "staff member";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!owner || create.isPending) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const name = String(data.get("name")).trim();
-    if (!name) return;
-    create.mutate(
-      {
-        name,
-        phone: String(data.get("phone")).trim() || null,
-        available_for_transfer: data.has("transfer"),
-      },
-      { onSuccess: () => form.reset() },
+    const active = !data.has("archive");
+    const hours = Object.fromEntries(
+      weekdays
+        .filter((day) => data.get(day + "-start") || data.get(day + "-end"))
+        .map((day) => [
+          day,
+          [data.get(day + "-start"), data.get(day + "-end")],
+        ]),
     );
+    const payload =
+      kind === "services"
+        ? {
+            name,
+            duration_min: Number(data.get("duration")),
+            price_cents: data.get("price") ? Number(data.get("price")) : null,
+          }
+        : {
+            name,
+            phone: String(data.get("phone")).trim() || null,
+            available_for_transfer: data.has("transfer"),
+            service_ids: restricted ? data.getAll("service").map(Number) : null,
+            hours: custom ? hours : null,
+            leave: String(data.get("leave"))
+              .split(/[\s,]+/)
+              .filter(Boolean),
+          };
+    const submit = () =>
+      save.mutate(selected ? { ...payload, active } : payload, {
+        onSuccess: () => {
+          form.reset();
+          setCustom(false);
+          setRestricted(false);
+          clear();
+        },
+      });
+    if (selected && selected.active !== false && !active)
+      popup({
+        title: "Archive " + noun + "?",
+        description:
+          "The record stays in history. New bookings will be blocked and you must review activation again.",
+        tone: "warning",
+        primary: { label: "Archive", destructive: true, run: submit },
+        secondary: { label: "Cancel" },
+      });
+    else submit();
   }
-
   return (
-    <>
-      <PortalHeading
-        title="Staff"
-        summary="Scheduling staff records for this business."
-      />
-      <div className="portal-grid portal-grid--records">
-        <Panel title="Staff roster">
-          <Load queries={[list]}>
-            {list.data?.length ? (
-              <Table
-                label="Staff"
-                columns={["Name", "Transfer preference"]}
-                rows={list.data.map((item) => ({
-                  key: item.id,
-                  cells: [
-                    item.name,
-                    <Badge
-                      tone={item.available_for_transfer ? "info" : "neutral"}
-                    >
-                      {item.available_for_transfer
-                        ? "Available"
-                        : "Unavailable"}
-                    </Badge>,
-                  ],
-                }))}
+    <Panel title={selected ? "Edit " + noun : "Add a " + noun}>
+      <form className="portal-form" onSubmit={submit} {...draft.props}>
+        <PortalField
+          label={kind === "services" ? "Service name" : "Staff name"}
+        >
+          <Input
+            name="name"
+            required
+            pattern=".*\S.*"
+            maxLength={200}
+            defaultValue={selected?.name}
+          />
+        </PortalField>
+        {kind === "services" ? (
+          <>
+            <PortalField label="Duration (minutes)">
+              <Input
+                name="duration"
+                type="number"
+                min={5}
+                max={480}
+                required
+                defaultValue={service?.duration_min ?? 30}
               />
-            ) : (
-              <Empty label="No staff members found" />
+            </PortalField>
+            <PortalField label="Price in cents (optional)">
+              <Input
+                name="price"
+                type="number"
+                min={0}
+                max={2147483647}
+                defaultValue={service?.price_cents ?? ""}
+              />
+            </PortalField>
+          </>
+        ) : (
+          <>
+            <PortalField label="Phone (optional)">
+              <Input
+                name="phone"
+                type="tel"
+                maxLength={40}
+                defaultValue={member?.phone ?? ""}
+                placeholder="+14155552671"
+              />
+            </PortalField>
+            <label className="portal-inline">
+              <input
+                type="checkbox"
+                name="transfer"
+                defaultChecked={member?.available_for_transfer}
+              />
+              Available for transfer
+            </label>
+            <p className="muted portal-caption">
+              Transfers also require an approved destination and a configured
+              trunk.
+            </p>
+            <label className="portal-inline">
+              <input
+                name="restricted"
+                type="checkbox"
+                checked={restricted}
+                onChange={(e) => setRestricted(e.target.checked)}
+              />
+              Limit to selected services
+            </label>
+            {restricted && (
+              <fieldset>
+                <legend>Assigned services</legend>
+                {services.map((s) => (
+                  <label className="portal-inline" key={s.id}>
+                    <input
+                      type="checkbox"
+                      name="service"
+                      value={s.id}
+                      defaultChecked={member?.service_ids?.includes(s.id)}
+                    />
+                    {s.name}
+                  </label>
+                ))}
+              </fieldset>
             )}
-          </Load>
-        </Panel>
-        {owner && (
-          <Panel title="Add a staff member">
-            <form className="portal-form" onSubmit={submit} {...draft.props}>
-              <PortalField label="Staff name">
-                <Input name="name" required pattern=".*\S.*" maxLength={200} />
-              </PortalField>
-              <PortalField label="Phone (optional)">
-                <Input
-                  name="phone"
-                  type="tel"
-                  maxLength={40}
-                  placeholder="+14155552671"
-                />
-              </PortalField>
-              <label className="portal-inline">
-                <input name="transfer" type="checkbox" /> Available for transfer
-              </label>
-              <p className="muted portal-caption">
-                This stores a staff preference. Live call transfer is planned
-                separately.
-              </p>
-              <FormActions
-                label="Add staff member"
-                busy={create.isPending}
-                dirty={draft.dirty}
+            <label className="portal-inline">
+              <input
+                name="custom"
+                type="checkbox"
+                checked={custom}
+                onChange={(e) => setCustom(e.target.checked)}
               />
-              <Feedback
-                saved
-                error={create.error}
-                success={create.isSuccess ? "Staff member added." : undefined}
-              />
-            </form>
-          </Panel>
+              Custom hours within business hours
+            </label>
+            {custom && (
+              <fieldset>
+                <legend>Leave both times blank for closed days</legend>
+                {weekdays.map((day) => (
+                  <div key={day} className="portal-form-grid">
+                    <PortalField label={day + " start"}>
+                      <Input
+                        name={day + "-start"}
+                        type="time"
+                        defaultValue={member?.hours?.[day]?.[0]}
+                      />
+                    </PortalField>
+                    <PortalField label={day + " end"}>
+                      <Input
+                        name={day + "-end"}
+                        type="time"
+                        defaultValue={member?.hours?.[day]?.[1]}
+                      />
+                    </PortalField>
+                  </div>
+                ))}
+              </fieldset>
+            )}
+            <PortalField label="Leave dates (YYYY-MM-DD, comma separated)">
+              <Textarea name="leave" defaultValue={member?.leave?.join(", ")} />
+            </PortalField>
+          </>
         )}
-      </div>
-    </>
+        {selected && (
+          <label className="portal-inline">
+            <input
+              type="checkbox"
+              name="archive"
+              defaultChecked={selected.active === false}
+            />
+            Archived
+          </label>
+        )}
+        <FormActions
+          label={selected ? "Save changes" : "Add " + noun}
+          dirty={draft.dirty}
+          busy={save.isPending}
+          onBack={selected ? clear : undefined}
+        />
+        <Feedback
+          inline
+          error={save.error}
+          success={save.isSuccess ? "Saved." : undefined}
+        />
+      </form>
+    </Panel>
   );
+}
+export function Services() {
+  return <Catalog kind="services" />;
+}
+export function Staff() {
+  return <Catalog kind="staff" />;
 }
 
 export function ManualKnowledgeEntry() {
@@ -291,56 +427,394 @@ export function ManualKnowledgeEntry() {
   ) : null;
 }
 
-export function Customers() {
-  const list = usePortalQuery("customers", portalReads.customers);
-  const [filter, setFilter] = useState("");
-  const match = filter.trim().toLowerCase();
-  const items = list.data?.filter((item) =>
-    [item.name, item.phone, item.email].some((field) =>
-      field?.toLowerCase().includes(match),
-    ),
+type Detail = Customer & {
+  notes: string;
+  appointments: { id: number; start: string; status: string }[];
+  calls: { id: number; started_at: string }[];
+  leads: Lead[];
+};
+function ContactForm({
+  customer,
+  lead,
+  close,
+}: {
+  customer?: Detail;
+  lead?: Lead;
+  close: () => void;
+}) {
+  const draft = useFormDraft();
+  const popup = usePopup();
+  const save = usePortalMutation(
+    (api, data: object) =>
+      api.request<{ id: number }, object>(
+        lead
+          ? `/leads/${lead.id}/convert`
+          : customer
+            ? `/customers/${customer.id}`
+            : "/customers",
+        { method: customer ? "PATCH" : "POST", data },
+      ),
+    [
+      "customers",
+      "customer-detail",
+      "leads",
+      "calls",
+      "call-detail",
+      "summary",
+    ],
   );
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const archived = data.has("archived");
+    const send = () =>
+      save.mutate(
+        {
+          name: data.get("name"),
+          phone: data.get("phone"),
+          email: data.get("email") || null,
+          notes: data.get("notes"),
+          archived,
+        },
+        { onSuccess: close },
+      );
+    if (archived && !customer?.archived)
+      popup({
+        title: "Archive customer?",
+        description:
+          "History is retained. Restore this customer before booking another visit.",
+        tone: "warning",
+        primary: { label: "Archive", destructive: true, run: send },
+        secondary: { label: "Cancel" },
+      });
+    else send();
+  }
+  return (
+    <form className="portal-form" {...draft.props} onSubmit={submit}>
+      {lead && (
+        <p>
+          Existing customers are matched by phone. Their contact information
+          will be retained.
+        </p>
+      )}
+      <PortalField label="Customer name">
+        <Input
+          name="name"
+          required
+          maxLength={200}
+          pattern=".*\S.*"
+          defaultValue={customer?.name}
+        />
+      </PortalField>
+      <PortalField label="Phone (international format)">
+        <Input
+          type="tel"
+          required
+          name="phone"
+          maxLength={40}
+          defaultValue={customer?.phone ?? ""}
+          placeholder="+14155552671"
+        />
+      </PortalField>
+      <PortalField label="Email">
+        <Input
+          type="email"
+          name="email"
+          maxLength={255}
+          defaultValue={customer?.email ?? ""}
+        />
+      </PortalField>
+      <PortalField label="Notes">
+        <Textarea
+          name="notes"
+          maxLength={4000}
+          defaultValue={customer?.notes}
+        />
+      </PortalField>
+      {customer && (
+        <label className="portal-inline">
+          <input
+            type="checkbox"
+            name="archived"
+            defaultChecked={customer.archived}
+          />
+          Archived
+        </label>
+      )}
+      <FormActions
+        onBack={close}
+        label={
+          lead ? "Convert lead" : customer ? "Save changes" : "Create customer"
+        }
+        busy={save.isPending}
+        dirty={draft.dirty}
+      />
+      <Feedback inline error={save.error} />
+    </form>
+  );
+}
+
+export function Customers() {
+  const { owner } = useTenantSession();
+  const [params, setParams] = useSearchParams();
+  const [filter, setFilter] = useState("");
+  const [offset, setOffset] = useState(0);
+  const requested = Number(params.get("customer"));
+  const selected =
+    Number.isSafeInteger(requested) && requested > 0 ? requested : undefined;
+  const [adding, setAdding] = useState(false);
+  const list = usePortalQuery(
+    "customers",
+    (api, signal) =>
+      api.request<Customer[]>("/customers", {
+        signal,
+        params: { q: filter, offset, limit: 16 },
+      }),
+    [filter, offset],
+  );
+  const detail = usePortalQuery(
+    "customer-detail",
+    (api, signal) => api.request<Detail>(`/customers/${selected}`, { signal }),
+    [selected],
+    !!selected,
+  );
+  const customer = detail.data;
+  const close = () => {
+    setAdding(false);
+    setParams({});
+  };
   return (
     <>
       <PortalHeading
         title="Customers"
-        summary="Customer records associated with this business."
-      />
-      <Panel title="Customer directory">
-        <div className="portal-search">
+        summary="Contact details and recent activity."
+      >
+        {owner && !adding && !selected && (
+          <Button onClick={() => setAdding(true)}>Add customer</Button>
+        )}
+      </PortalHeading>
+      {adding ? (
+        <Panel title="New customer">
+          <ContactForm close={close} />
+        </Panel>
+      ) : selected ? (
+        <Panel title={"Customer #" + selected}>
+          {detail.isError && <Button onClick={close}>Back to directory</Button>}
+          <Load queries={[detail]}>
+            {customer && (
+              <div className="portal-stack">
+                {owner ? (
+                  <ContactForm
+                    key={customer.id}
+                    customer={customer}
+                    close={close}
+                  />
+                ) : (
+                  <>
+                    <Button onClick={close}>Back to directory</Button>
+                    <p>
+                      {customer.name} · {customer.phone} · {customer.email}
+                    </p>
+                    <p>{customer.notes}</p>
+                  </>
+                )}
+                <h3>Recent appointments, calls and leads</h3>
+                {customer.appointments.map((a) => (
+                  <p key={a.id}>
+                    Appointment #{a.id} · {new Date(a.start).toLocaleString()} ·{" "}
+                    {a.status}
+                  </p>
+                ))}
+                {customer.calls.map((c) => (
+                  <Link key={c.id} to={`/app/calls/${c.id}`}>
+                    Call #{c.id} · {new Date(c.started_at).toLocaleString()}
+                  </Link>
+                ))}
+                {customer.leads.map((l) => (
+                  <p key={l.id}>
+                    Lead #{l.id} · {l.status} · {l.summary}
+                  </p>
+                ))}
+                {!customer.calls.length &&
+                  !customer.appointments.length &&
+                  !customer.leads.length && (
+                    <Empty label="No related activity" />
+                  )}
+              </div>
+            )}
+          </Load>
+        </Panel>
+      ) : (
+        <Panel title="Customer directory">
           <PortalField label="Filter customers">
             <Input
               type="search"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
+              maxLength={255}
               placeholder="Name, phone, or email"
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value);
+                setOffset(0);
+              }}
             />
           </PortalField>
-        </div>
-        <Load queries={[list]}>
-          {items?.length ? (
-            <Table
-              label="Customers"
-              columns={["Name", "Phone", "Email"]}
-              rows={items.map((item) => ({
-                key: item.id,
-                cells: [item.name, item.phone ?? "—", item.email ?? "—"],
-              }))}
-            />
-          ) : (
-            <Empty
-              label={match ? "No matching customers" : "No customers yet"}
-            />
-          )}
-        </Load>
-      </Panel>
+          <Load queries={[list]}>
+            {list.data?.length ? (
+              <Table
+                label="Customers"
+                columns={["Name", "Phone", "Email", "Status", "Details"]}
+                rows={list.data.slice(0, 15).map((item) => ({
+                  key: item.id,
+                  cells: [
+                    item.name,
+                    item.phone,
+                    item.email ?? "—",
+                    item.archived ? "Archived" : "Active",
+                    <Button
+                      variant="ghost"
+                      onClick={() => setParams({ customer: String(item.id) })}
+                    >
+                      View {item.name}
+                    </Button>,
+                  ],
+                }))}
+              />
+            ) : (
+              <Empty
+                label={filter ? "No matching customers" : "No customers yet"}
+              />
+            )}
+            <div className="portal-inline">
+              <Button
+                variant="secondary"
+                disabled={!offset}
+                onClick={() => setOffset(offset - 15)}
+              >
+                Previous
+              </Button>
+              <span>Page {offset / 15 + 1}</span>
+              <Button
+                variant="secondary"
+                disabled={(list.data?.length ?? 0) < 16}
+                onClick={() => setOffset(offset + 15)}
+              >
+                Next
+              </Button>
+            </div>
+          </Load>
+        </Panel>
+      )}
     </>
+  );
+}
+
+function LeadDetails({ lead, close }: { lead: Lead; close: () => void }) {
+  const { owner } = useTenantSession();
+  const staff = usePortalQuery("staff", portalReads.staff);
+  const [convert, setConvert] = useState(false);
+  const draft = useFormDraft();
+  const save = usePortalMutation(
+    (api, data: object) =>
+      api.request<unknown, object>(`/leads/${lead.id}`, {
+        method: "PATCH",
+        data,
+      }),
+    ["leads", "escalation-detail", "customer-detail"],
+  );
+  return (
+    <Panel title={"Lead #" + lead.id}>
+      <div className="portal-stack">
+        <p>{lead.summary}</p>
+        <p>
+          {lead.status} ·{" "}
+          {lead.created_at && new Date(lead.created_at).toLocaleString()}
+        </p>
+        {lead.customer_id && (
+          <Link to={"/app/customers?customer=" + lead.customer_id}>
+            Customer #{lead.customer_id}
+          </Link>
+        )}
+        {lead.call_id && (
+          <Link to={`/app/calls/${lead.call_id}`}>View related call</Link>
+        )}
+        {owner ? (
+          convert ? (
+            <ContactForm lead={lead} close={close} />
+          ) : (
+            <form
+              className="portal-form"
+              {...draft.props}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const data = new FormData(e.currentTarget);
+                save.mutate(
+                  {
+                    notes: data.get("notes"),
+                    staff_id: Number(data.get("staff")) || null,
+                  },
+                  { onSuccess: close },
+                );
+              }}
+            >
+              <Load queries={[staff]}>
+                <PortalField label="Assigned staff">
+                  <select
+                    className="field"
+                    name="staff"
+                    defaultValue={lead.staff_id ?? ""}
+                  >
+                    <option value="">Unassigned</option>
+                    {staff.data
+                      ?.filter(
+                        (s) => s.active !== false || s.id === lead.staff_id,
+                      )
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </select>
+                </PortalField>
+              </Load>
+              <PortalField label="Lead notes">
+                <Textarea
+                  name="notes"
+                  maxLength={4000}
+                  defaultValue={lead.notes ?? ""}
+                />
+              </PortalField>
+              <FormActions
+                onBack={close}
+                busy={save.isPending}
+                dirty={draft.dirty && !!staff.data}
+              />
+              <Feedback inline error={save.error} />
+              {!lead.customer_id && (
+                <Button
+                  type="button"
+                  disabled={draft.dirty}
+                  onClick={() => setConvert(true)}
+                >
+                  Convert to customer
+                </Button>
+              )}
+            </form>
+          )
+        ) : (
+          <>
+            <p>{lead.notes}</p>
+            <Button onClick={close}>Back to inbox</Button>
+          </>
+        )}
+      </div>
+    </Panel>
   );
 }
 
 export function Leads() {
   const { owner } = useTenantSession();
   const list = usePortalQuery("leads", portalReads.leads);
+  const [selected, setSelected] = useState<Lead>();
   const message = usePortalMutation(
     (api, input: { id: number; status: "new" | "resolved" }) =>
       api.request<{ ok: boolean }, { status: string }>(`/leads/${input.id}`, {
@@ -354,6 +828,9 @@ export function Leads() {
   const items = list.data?.filter((item) =>
     (item.status + " " + item.summary).toLowerCase().includes(match),
   );
+  const pages = usePages(items ?? []);
+  if (selected)
+    return <LeadDetails lead={selected} close={() => setSelected(undefined)} />;
   return (
     <>
       <PortalHeading
@@ -366,7 +843,10 @@ export function Leads() {
             <Input
               type="search"
               value={filter}
-              onChange={(event) => setFilter(event.target.value)}
+              onChange={(event) => {
+                setFilter(event.target.value);
+                pages.setPage(1);
+              }}
               placeholder="Summary or status"
             />
           </PortalField>
@@ -382,10 +862,12 @@ export function Leads() {
                 "Call",
                 ...(owner ? ["Actions"] : []),
               ]}
-              rows={items.map((item) => ({
+              rows={pages.visible.map((item) => ({
                 key: item.id,
                 cells: [
-                  `#${item.id}`,
+                  <Button variant="ghost" onClick={() => setSelected(item)}>
+                    View #{item.id}
+                  </Button>,
                   item.summary,
                   <Badge>{item.status}</Badge>,
                   item.call_id ? (
@@ -421,12 +903,13 @@ export function Leads() {
             />
           )}
         </Load>
+        {!!items?.length && <Pagination {...pages} total={items.length} />}
         <Feedback
           error={message.error}
           success={message.isSuccess ? "Message updated." : undefined}
         />
       </Panel>
-      <Escalations />
+      <Link to="/app/escalations">Review escalations</Link>
     </>
   );
 }

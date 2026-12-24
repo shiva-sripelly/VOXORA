@@ -69,8 +69,9 @@ def authenticate_worker(authorization: str = Header(default="")) -> None:
 
 
 @router.get("/capabilities")
-def capabilities(_: User = Depends(tenant_user)):
-    return {"browser_configured": voice.configured(), "sip_configured": voice.sip_configured()}
+def capabilities(user: User = Depends(tenant_user)):
+    return {"browser_configured": voice.configured(), "sip_configured": voice.sip_configured()
+            and user.business_id in settings.voice_inbound_numbers.values()}
 
 
 @router.post("/sessions", status_code=201)

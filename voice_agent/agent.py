@@ -343,8 +343,11 @@ async def entrypoint(ctx: JobContext):
                         await ctx.api.room.delete_room(api.DeleteRoomRequest(room=ctx.room.name))
                 if call_id and not keep_room:
                     logger.info(json.dumps({"event": "voice_worker_end", "call_id": call_id, "failure": reason}))
-                    with suppress(httpx.HTTPError):
-                        await client.post(f"{call_id}/end", json={"job": job, "reason": reason}, timeout=8)
+                    try:
+                        response = await client.post(f"{call_id}/end", json={"job": job, "reason": reason}, timeout=8)
+                        response.raise_for_status()
+                    except httpx.HTTPError:
+                        logger.warning("Voice session finalization failed for call_id=%s", call_id)
                 ctx.shutdown(reason="voice session finished")
 
 

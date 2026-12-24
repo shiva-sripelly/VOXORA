@@ -226,6 +226,16 @@ def validate_security_settings(
             "VOICE_WORKER_SECRET must not match JWT_SECRET."
         )
 
+    if not (60 <= s.phone_otp_ttl_seconds <= 1800 and 1 <= s.phone_otp_max_attempts <= 10):
+        raise RuntimeError("Invalid phone verification lifetime or attempt count")
+    if s.app_env == "production":
+        for url in (s.public_base_url, s.llm_base_url):
+            if url:
+                parsed = urlsplit(url)
+                if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+                        or parsed.password or parsed.query or parsed.fragment):
+                    raise RuntimeError("Production provider and webhook URLs require HTTPS without credentials")
+
     # Public webhook URL validation
     if s.public_base_url and not s.public_base_url.startswith(
         ("http://", "https://")
@@ -350,3 +360,4 @@ def validate_security_settings(
 # ==========================================
 
 settings = Settings()
+

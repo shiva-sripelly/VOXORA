@@ -4,12 +4,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import audit, rate_limit, require_roles, tenant_user
-from ..models import Business, Call, Escalation, Handoff, Lead, Role, Staff, User
+from ..models import Business, Call, Escalation, Handoff, Lead, Role, Staff, User, VoiceTurn
 from ..services.sessions import now, utc
 
 router = APIRouter(dependencies=[Depends(rate_limit)])
@@ -24,11 +24,14 @@ class Resolution(BaseModel):
 
 class MessageStatus(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    status: Literal["new", "resolved"]
+    status: Literal["new", "resolved"] | None = None
+    staff_id: int | None = Field(default=None, gt=0)
+    notes: str | None = Field(default=None, max_length=4000)
 
 
-def tenant_record(db, model, identity, user):
-    row = db.scalar(select(model).where(model.id == identity, model.business_id == user.business_id))
+def tenant_record(db, model, identity, user, lock=False):
+    query = select(model).where(model.id == identity, model.business_id == user.business_id)
+    row = db.scalar(query.with_for_update() if lock else query)
     if row is None:
         raise HTTPException(404, "Not found")
     return row
@@ -66,11 +69,12 @@ def detail(item_id: int, user: User = Depends(tenant_user), db: Session = Depend
 
 @router.patch("/escalations/{item_id}")
 def resolve(item_id: int, body: Resolution, user: User = Depends(owner_only), db: Session = Depends(get_db)):
-    item = tenant_record(db, Escalation, item_id, user)
+    item = tenant_record(db, Escalation, item_id, user, lock=True)
     changes = body.model_dump(exclude_unset=True)
     if "staff_id" in changes:
         if body.staff_id is not None:
-            tenant_record(db, Staff, body.staff_id, user)
+            if not tenant_record(db, Staff, body.staff_id, user).active:
+                raise HTTPException(409, "Staff member is inactive")
         item.staff_id = body.staff_id
     if body.status and body.status != item.status:
         item.status = body.status
@@ -82,8 +86,12 @@ def resolve(item_id: int, body: Resolution, user: User = Depends(owner_only), db
 
 @router.patch("/leads/{item_id}")
 def resolve_message(item_id: int, body: MessageStatus, user: User = Depends(owner_only), db: Session = Depends(get_db)):
-    item = tenant_record(db, Lead, item_id, user)
-    item.status = body.status
+    item = tenant_record(db, Lead, item_id, user, lock=True)
+    if body.staff_id and not tenant_record(db, Staff, body.staff_id, user).active:
+        raise HTTPException(409, "Staff member is inactive")
+    for field, value in body.model_dump(exclude_unset=True).items():
+        if field != "status" or value:
+            setattr(item, field, value)
     audit(db, user, "message.update", item_id=item.id, status=item.status)
     db.commit()
     return {"ok": True}
@@ -91,10 +99,12 @@ def resolve_message(item_id: int, body: MessageStatus, user: User = Depends(owne
 
 @router.delete("/calls/{call_id}/transcript", status_code=204)
 def delete_transcript(call_id: int, user: User = Depends(owner_only), db: Session = Depends(get_db)):
-    call = tenant_record(db, Call, call_id, user)
+    call = tenant_record(db, Call, call_id, user, lock=True)
     if call.voice_expires_at and utc(call.voice_expires_at) > now() and call.status in {"connecting", "in_progress"}:
         raise HTTPException(409, "End the active voice session before deleting its transcript")
     call.transcript, call.session_state, call.summary, call.voice_reply = [], {}, "", None
+    call.transcript_deleted = True
+    db.execute(delete(VoiceTurn).where(VoiceTurn.call_id == call.id))
     for item in db.scalars(select(Escalation).where(
         Escalation.call_id == call.id, Escalation.business_id == user.business_id,
     )):

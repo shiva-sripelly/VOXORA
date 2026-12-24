@@ -29,7 +29,7 @@ def prune(apply: bool) -> int:
                 Escalation.created_at < timestamp - timedelta(days=days),
             ).values(context=""))
             result = db.execute(update(Call).where(Call.id.in_(expired)).values(
-                transcript=[], session_state={}, voice_reply=None, summary="",
+                transcript=[], session_state={}, voice_reply=None, summary="", transcript_deleted=True,
             ).execution_options(synchronize_session=False))
             total += result.rowcount
         if apply:
